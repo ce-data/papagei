@@ -1,0 +1,18 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('api', {
+  state: () => ipcRenderer.invoke('ui:state'),
+  save: (patch) => ipcRenderer.invoke('ui:save', patch),
+  start: (url) => ipcRenderer.invoke('ui:start', url),
+  roomPassword: (password) => ipcRenderer.invoke('ui:roomPassword', password),
+  stop: () => ipcRenderer.invoke('ui:stop'),
+  download: (id) => ipcRenderer.invoke('ui:download', id),
+  llmModels: () => ipcRenderer.invoke('ui:llmModels'),
+  components: () => ipcRenderer.invoke('ui:components'),
+  openLink: (url) => ipcRenderer.invoke('ui:openLink', url),
+  saveTranscript: () => ipcRenderer.invoke('ui:saveTranscript'),
+  on: (channel, cb) => {
+    if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
+  },
+});

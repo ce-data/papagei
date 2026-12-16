@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- Papagei: the ce-data transcription parrot, side view (macaw). Colours from the ce-data logo. -->
+  <!-- long tail -->
+  <path d="M196 356 Q120 430 96 506 Q150 480 232 392 Z" fill="#018387"/>
+  <path d="M214 372 Q160 452 150 510 Q200 474 254 396 Z" fill="#2ec4c7"/>
+  <path d="M176 340 Q96 392 58 462 Q120 446 212 372 Z" fill="#4b1470"/>
+  <!-- body -->
+  <path d="M236 176 Q150 214 160 320 Q168 400 250 410 Q330 404 340 318 Q346 250 316 200 Z" fill="#722085"/>
+  <!-- belly -->
+  <path d="M300 230 Q340 290 322 350 Q300 398 256 404 Q300 340 286 250 Z" fill="#c9a3e6"/>
+  <!-- wing -->
+  <path d="M206 214 Q150 262 158 340 Q170 392 226 388 Q270 350 268 286 Q262 232 206 214 Z" fill="#018387"/>
+  <path d="M196 262 Q176 310 196 352 M226 262 Q208 312 228 356" fill="none" stroke="#2ec4c7" stroke-width="9" stroke-linecap="round"/>
+  <!-- perch and feet -->
+  <rect x="150" y="414" width="250" height="20" rx="10" fill="#8a5a2b"/>
+  <path d="M244 398 q-12 22 0 34 M270 398 q-12 22 0 34 M296 396 q-12 24 0 36" fill="none" stroke="#f6a93b" stroke-width="13" stroke-linecap="round"/>
+  <!-- crest -->
+  <path d="M250 70 Q232 16 190 18 Q220 40 222 88 Z" fill="#018387"/>
+  <path d="M282 62 Q280 4 240 0 Q262 30 252 76 Z" fill="#2ec4c7"/>
+  <!-- head -->
+  <circle cx="288" cy="150" r="100" fill="#722085"/>
+  <!-- white cheek patch of a macaw -->
+  <path d="M276 96 Q340 84 372 128 Q372 190 322 214 Q268 214 256 160 Q254 114 276 96 Z" fill="#f5f3f8"/>
+  <path d="M300 182 q14 8 28 0 M292 198 q12 6 24 0" fill="none" stroke="#c7bcd9" stroke-width="5" stroke-linecap="round"/>
+  <!-- eye -->
+  <circle cx="314" cy="138" r="27" fill="#22063a"/>
+  <circle cx="324" cy="127" r="9" fill="#fff"/>
+  <circle cx="305" cy="149" r="4.5" fill="#fff" opacity=".7"/>
+  <!-- cheek -->
+  <ellipse cx="282" cy="196" rx="17" ry="11" fill="#ff8fb3" opacity=".6"/>
+  <!-- beak: small lower part, big hooked upper part -->
+  <path d="M356 196 Q392 206 398 232 Q376 252 350 228 Z" fill="#c9770f"/>
+  <path d="M352 92 Q430 84 458 150 Q474 208 428 262 Q436 214 404 196 Q366 190 350 196 Q372 150 352 92 Z" fill="#f6a93b"/>
+  <path d="M378 110 Q420 112 438 148" fill="none" stroke="#fbd08a" stroke-width="8" stroke-linecap="round"/>
+  <circle cx="376" cy="136" r="5" fill="#c9770f"/>
+  <!-- friendly mouth corner -->
+  <path d="M350 197 Q340 206 328 202" fill="none" stroke="#c9770f" stroke-width="5" stroke-linecap="round"/>
+</svg>

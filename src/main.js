@@ -1,0 +1,545 @@
+// Papagei main process: settings, the control window, the call window (embedded browser that joins the
+// meeting) and the pipeline audio -> speech-to-text -> translation -> captions.
+'use strict';
+
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, session, shell, Menu } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const models = require('./models');
+const i18n = require('./i18n');
+const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
+const { createTranslator, listModels } = require('./translate');
+
+// The call page must be able to start audio and keep drawing captions while its window is in the background.
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+
+// a closed log pipe (output piped into a tool that exits) must never take the app down
+process.stdout.on('error', () => {});
+process.stderr.on('error', () => {});
+
+const DEFAULTS = {
+  botName: 'Papagei [Bot]', // name of the bot in the call
+  uiLanguage: '', // en | de | fr | it, empty = system language
+  engine: 'parakeet-ultra', // a model id from the catalog, or "cloud"
+  language: '', // spoken language hint, empty = automatic
+  cloudBaseUrl: 'https://api.tensorx.ai/v1',
+  cloudModel: 'Systran/faster-whisper-large-v3',
+  translate: false,
+  targetLanguage: 'en',
+  // translation runs on any OpenAI-compatible chat service: a cloud provider or a local one (Ollama, LM Studio)
+  translateProvider: 'tensorx', // tensorx | anthropic | local | custom
+  translateBaseUrl: 'https://api.tensorx.ai/v1',
+  translateModel: 'deepseek/deepseek-v4.1-flash-1214',
+  translateKeysEnc: {}, // one stored key per provider, so a key never reaches another service
+  layout: 'original', // original | translation | side (original left, translation right) | both (top / bottom)
+  videoOutput: 'screen', // screen | camera | both | none (transcribe only; the bot's camera shows the notice all the time)
+  cameraSafeWidth: 0.72, // share of the picture width that camera captions may use (clients crop the sides)
+  cameraScale: 1, // text size in the camera picture relative to fontSize
+  fontSize: 22,
+  noticeSeconds: 12,
+  showCallWindow: false, // the embedded meeting page; only worth showing to see what the bot does
+  apiKeyEnc: '',
+};
+
+// app language: the explicit setting, else the system language, else English
+const lang = () => i18n.resolve(settings.uiLanguage, app.getLocale());
+const t = (key, vars) => i18n.translate(lang(), key, vars);
+
+// What the participants read. The notice says what really happens in this call: captions shown live or only
+// a transcript at the end, with or without translation. Outside English an English line is added.
+function noticeTexts(live) {
+  const translated = settings.translate ? 'Translated' : '';
+  const kind = live ? 'Live' : 'Silent';
+  const body = [t(`notice${kind}1${translated}`), t(`notice${kind}2`)];
+  if (lang() !== 'en') body.push(i18n.translate('en', `notice${kind}Title`) + '.');
+  return { noticeTitle: t(`notice${kind}Title`), noticeBody: body };
+}
+
+const COLORS = {
+  background: '#1b0a2c', // ce-data dark purple
+  text: '#ffffff',
+  muted: '#c7bcd9',
+  rule: '#4b2a6a',
+  speakers: [
+    { name: '#2ec4c7', text: '#d5f5f6' },
+    { name: '#ffb74d', text: '#ffecd1' },
+    { name: '#81c784', text: '#def2df' },
+    { name: '#f48fb1', text: '#fde0ea' },
+    { name: '#c9a3e6', text: '#f1e6fa' },
+    { name: '#fff176', text: '#fffbd6' },
+  ],
+};
+
+let settings = { ...DEFAULTS };
+let ui = null;
+let call = null; // { win, streams: Map, names: Map, engine, translator, segments, counter }
+let modelsRoot = '';
+
+const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
+
+function loadSettings() {
+  try {
+    settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
+  } catch {}
+  if (settings.botName === 'Papagei') settings.botName = DEFAULTS.botName; // default of the first builds
+  // test runs: settings for this start only, e.g. PAPAGEI_SET={"translate":true,"layout":"both"}
+  if (process.env.PAPAGEI_SET) {
+    settings = { ...settings, ...JSON.parse(process.env.PAPAGEI_SET) };
+    saveSettings = () => {};
+  }
+}
+
+let saveSettings = function () {
+  fs.writeFileSync(settingsFile(), JSON.stringify(settings, null, 2));
+};
+
+function decrypt(enc) {
+  if (!enc) return '';
+  try {
+    return safeStorage.decryptString(Buffer.from(enc, 'base64'));
+  } catch {
+    return '';
+  }
+}
+
+// key of the cloud speech service
+function apiKey() {
+  return process.env.PAPAGEI_API_KEY || decrypt(settings.apiKeyEnc);
+}
+
+// key of the translation service; each service only ever gets its own key, a local one gets none
+function translateKey() {
+  const p = settings.translateProvider;
+  if (p === 'local') return '';
+  // PAPAGEI_API_KEY is the TensorX key of test runs: only TensorX may get it
+  return process.env.PAPAGEI_TRANSLATE_KEY || (p === 'tensorx' && process.env.PAPAGEI_API_KEY) || decrypt((settings.translateKeysEnc || {})[p]);
+}
+
+function publicSettings() {
+  const { apiKeyEnc, translateKeysEnc, ...rest } = settings;
+  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey() };
+}
+
+function toUi(channel, payload) {
+  if (ui && !ui.isDestroyed()) ui.webContents.send(channel, payload);
+}
+
+function log(text) {
+  console.log(`[papagei] ${text}`);
+  toUi('ui:log', text);
+}
+
+// ------------------------------------------------------------------ pipeline
+function speakerName(key) {
+  if (call.names.has(key)) return call.names.get(key);
+  if (!call.anon.has(key)) call.anon.set(key, `Sprecher ${call.anon.size + 1}`);
+  return call.anon.get(key);
+}
+
+function speakerColor(key) {
+  if (!call.colorOf.has(key)) call.colorOf.set(key, call.colorOf.size);
+  return call.colorOf.get(key);
+}
+
+function pushCaptions() {
+  if (!call) return;
+  const lines = call.segments.slice(-16).map((s) => ({ speaker: speakerName(s.key), color: speakerColor(s.key), text: s.text, translation: s.translation, final: s.final }));
+  toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
+  if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '' });
+}
+
+function segmentFor(key, utterance) {
+  const id = `${key}#${utterance}`;
+  let seg = call.segments.find((s) => s.id === id);
+  if (!seg) {
+    seg = { id, key, time: new Date().toISOString(), text: '', translation: '', final: false };
+    call.segments.push(seg);
+  }
+  return seg;
+}
+
+function onFinal(key, utterance, text) {
+  const id = `${key}#${utterance}`;
+  if (!text) {
+    call.segments = call.segments.filter((s) => s.id !== id);
+    return pushCaptions();
+  }
+  const seg = segmentFor(key, utterance);
+  seg.text = text;
+  seg.final = true;
+  pushCaptions();
+  if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t${text}\n`);
+  if (call.translator) {
+    const context = call.segments.filter((s) => s.final && s !== seg).slice(-3).map((s) => s.text);
+    call.translator
+      .translate(text, context)
+      .then((t) => {
+        seg.translation = t;
+        pushCaptions();
+        if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
+      })
+      .catch((e) => log(t('errorTranslation', { message: e.message })));
+  }
+}
+
+function streamFor(key) {
+  let stream = call.streams.get(key);
+  if (!stream) {
+    stream = new SpeakerStream({
+      vadModel: path.join(models.modelDir(modelsRoot, 'silero-vad'), 'silero_vad.onnx'),
+      engine: call.engine,
+      onInterim: (utterance, text) => {
+        const seg = segmentFor(key, utterance);
+        if (!seg.final) seg.text = text;
+        pushCaptions();
+      },
+      onFinal: (utterance, text) => onFinal(key, utterance, text),
+      onError: (e) => log(t('errorSpeech', { message: e.message })),
+    });
+    call.streams.set(key, stream);
+  }
+  return stream;
+}
+
+async function buildEngine() {
+  await models.download(modelsRoot, 'silero-vad');
+  if (settings.engine === 'cloud') {
+    return new CloudEngine({ baseUrl: settings.cloudBaseUrl, apiKey: apiKey(), model: settings.cloudModel, language: settings.language });
+  }
+  const def = models.withId(settings.engine);
+  if (!models.isInstalled(modelsRoot, def)) throw new Error(t('errorModelMissing', { model: settings.engine }));
+  return LocalEngine.load(def, models.modelDir(modelsRoot, settings.engine), { language: settings.language });
+}
+
+// ------------------------------------------------------------------ call window
+function callUrl(raw) {
+  const url = new URL(raw.trim());
+  if (!/^https?:$/.test(url.protocol)) throw new Error(t('errorNotUrl'));
+  // Nextcloud Talk joins the call without the device check when the link carries this marker
+  if (/\/call\/[^/]+/.test(url.pathname) && !url.hash) url.hash = '#direct-call';
+  return url.toString();
+}
+
+// room password of the running call: kept in memory only, never saved
+let roomPassword = '';
+let roomHost = '';
+
+async function startCall(rawUrl, password = '') {
+  if (call) throw new Error(t('errorRunning'));
+  const url = callUrl(rawUrl);
+  roomPassword = password || process.env.PAPAGEI_ROOM_PASSWORD || '';
+  roomHost = new URL(url).host;
+  log(t('statusLoading', { model: settings.engine }));
+  const engine = await buildEngine();
+  const translator = settings.translate
+    ? createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage })
+    : null;
+
+  const ses = session.fromPartition('persist:call');
+  // meeting web clients warn about or refuse unknown browsers; present as the Chrome this Electron is built on
+  // start every call as a fresh guest: Talk otherwise reuses the guest name it remembered from an earlier call
+  if (!process.env.PAPAGEI_KEEP_STORAGE) await ses.clearStorageData();
+  ses.setUserAgent(ses.getUserAgent().replace(/\s(papagei|Electron)\/\S+/gi, ''));
+  // the page only ever gets our fake devices, so granting media here opens no real camera or microphone
+  ses.setPermissionRequestHandler((_wc, permission, cb) => cb(['media', 'notifications', 'fullscreen'].includes(permission)));
+  ses.setPermissionCheckHandler((_wc, permission) => ['media'].includes(permission));
+
+  const win = new BrowserWindow({
+    width: 1200,
+    height: 800,
+    show: settings.showCallWindow,
+    title: 'Papagei call',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: {
+      preload: path.join(__dirname, 'call-preload.js'),
+      session: ses,
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+    },
+  });
+  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url };
+  win.on('closed', () => stopCall());
+  // the bot only listens: never play the call through this computer's speakers (the user may be in the same call)
+  win.webContents.setAudioMuted(true);
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('console-message', (e) => {
+    if (process.env.PAPAGEI_PAGE_CONSOLE) console.log(`[page] ${e.message}`);
+  });
+  if (process.env.PAPAGEI_DEBUG_SHOT) {
+    const timer = setInterval(async () => {
+      if (win.isDestroyed()) return clearInterval(timer);
+      try {
+        fs.writeFileSync(process.env.PAPAGEI_DEBUG_SHOT, (await win.webContents.capturePage()).toPNG());
+      } catch {}
+    }, 5000);
+  }
+  if (process.env.PAPAGEI_DEBUG_JS) {
+    // "<seconds>:<expression>;;<seconds>:<expression>" evaluated in the call page, results logged
+    for (const step of process.env.PAPAGEI_DEBUG_JS.split(';;')) {
+      const at = step.indexOf(':');
+      setTimeout(() => {
+        if (win.isDestroyed()) return;
+        win.webContents.executeJavaScript(step.slice(at + 1)).then((r) => console.log(`[debug-js] ${JSON.stringify(r)}`), (e) => console.log(`[debug-js] error ${e.message}`));
+      }, Number(step.slice(0, at)) * 1000);
+    }
+  }
+  await win.loadURL(url);
+  log(t('statusJoined', { host: new URL(url).host }));
+  toUi('ui:state', state());
+}
+
+let stopping = null;
+
+// Ends the call: flush what is still being recognised, hang up, close the call window.
+function stopCall() {
+  if (!call) return Promise.resolve();
+  if (!stopping) stopping = endCall().finally(() => (stopping = null));
+  return stopping;
+}
+
+async function endCall() {
+  const ending = call;
+  // the last sentences are still in the recogniser: let them land in the transcript first
+  const flushed = Promise.race([Promise.allSettled([...ending.streams.values()].map((s) => s.close())), new Promise((r) => setTimeout(r, 2500))]);
+  if (!ending.win.isDestroyed()) {
+    // leave the call the way a person would (Talk's hang-up button), so the others see the bot go at once
+    // instead of a frozen participant that the server drops after its timeout
+    try {
+      await Promise.race([
+        ending.win.webContents.executeJavaScript(`(async () => {
+          const visible = (el) => !!el && el.getClientRects().length > 0;
+          const leave = document.querySelector('button.leave-call');
+          if (!visible(leave)) return false;
+          leave.click();
+          await new Promise((r) => setTimeout(r, 400));
+          // moderators get a menu (leave / end for everyone): take "leave", the first entry
+          const item = [...document.querySelectorAll('[role="menu"] button, .action-item__popper button')].find(visible);
+          if (item) item.click();
+          await new Promise((r) => setTimeout(r, 1200));
+          return true;
+        })()`),
+        new Promise((r) => setTimeout(r, 3000)),
+      ]);
+    } catch {}
+    if (!ending.win.isDestroyed()) ending.win.destroy();
+  }
+  await flushed;
+  call = null;
+  if (ending.engine.dispose) ending.engine.dispose();
+  lastSegments = ending.segments.map((s) => ({ ...s, speaker: ending.names.get(s.key) || ending.anon.get(s.key) || s.key }));
+  log(t('statusEnded'));
+  toUi('ui:state', state());
+}
+
+let lastSegments = [];
+
+function transcriptText(segments) {
+  return segments
+    .filter((s) => s.final)
+    .map((s) => {
+      const t = new Date(s.time).toLocaleTimeString('de-DE');
+      return `[${t}] ${s.speaker}: ${s.text}` + (s.translation ? `\n           => ${s.translation}` : '');
+    })
+    .join('\n');
+}
+
+function state() {
+  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
+}
+
+function callConfig() {
+  const svg = (name) => {
+    try {
+      return 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(__dirname, '..', 'assets', name)).toString('base64');
+    } catch {
+      return '';
+    }
+  };
+  const logoDataUrl = svg('logo-nav-dark.svg');
+  return {
+    parrotDataUrl: svg('papagei.svg'), layout: settings.layout, videoOutput: settings.videoOutput, cameraSafeWidth: settings.cameraSafeWidth, cameraScale: settings.cameraScale, fontSize: settings.fontSize, noticeSeconds: settings.noticeSeconds, texts: { product: 'Papagei', title: t('videoTitle'), live: noticeTexts(true), silent: noticeTexts(false) }, colors: COLORS, logoDataUrl, botName: settings.botName, debug: !!process.env.PAPAGEI_DEBUG };
+}
+
+// ------------------------------------------------------------------ IPC
+ipcMain.on('call:config', (e) => {
+  // the room password only goes to pages of the call's own server
+  let host = '';
+  try {
+    host = new URL(e.senderFrame.url).host;
+  } catch {}
+  e.returnValue = { ...callConfig(), roomPassword: host === roomHost ? roomPassword : '' };
+});
+
+ipcMain.on('call:pcm', (e, key, samples) => {
+  if (!call || e.sender !== call.win.webContents) return;
+  streamFor(key).feed(samples instanceof Float32Array ? samples : new Float32Array(samples));
+});
+
+ipcMain.on('call:event', (e, ev) => {
+  if (!call || e.sender !== call.win.webContents) return;
+  if (ev.type === 'name') {
+    call.names.set(ev.sid, ev.name);
+    pushCaptions();
+  } else if (ev.type === 'track') {
+    log(`audio track from ${speakerName(ev.key)}`);
+  } else if (ev.type === 'trackEnded') {
+    const s = call.streams.get(ev.key);
+    if (s) s.close().catch(() => {});
+    call.streams.delete(ev.key);
+  } else if (ev.type === 'video') {
+    log(`caption video started (${ev.kind})`);
+  } else if (ev.type === 'password') {
+    // the room wants a password: ask for it in the app window, the answer comes back as ui:roomPassword
+    log(t(ev.wrong ? 'passwordWrong' : 'passwordNeeded'));
+    toUi('ui:passwordNeeded', { wrong: !!ev.wrong });
+  } else if (ev.type === 'log') {
+    log(ev.text);
+  }
+});
+
+ipcMain.handle('ui:state', () => state());
+ipcMain.handle('ui:save', (_e, patch) => {
+  const { apiKey: key, translateKey: tKey, ...rest } = patch;
+  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('KeyEnc')) settings[k] = rest[k];
+  if (typeof key === 'string' && key) settings.apiKeyEnc = safeStorage.encryptString(key).toString('base64');
+  if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
+  saveSettings();
+  if (call && !call.win.isDestroyed()) {
+    if (settings.showCallWindow) call.win.show();
+    else call.win.hide();
+  }
+  pushCaptions();
+  return state();
+});
+// Open-source components shown in the settings: versions and licences come from the installed packages.
+const COMPONENTS = [
+  { pkg: 'electron', name: 'Electron', use: 'useElectron', url: 'https://www.electronjs.org' },
+  { pkg: 'transcribe-cpp', name: 'transcribe.cpp', use: 'useTranscribe', url: 'https://github.com/handy-computer/transcribe.cpp' },
+  { pkg: 'koffi', name: 'Koffi', use: 'useKoffi', url: 'https://koffi.dev' },
+  { pkg: 'sherpa-onnx-node', name: 'sherpa-onnx', use: 'useSherpa', url: 'https://github.com/k2-fsa/sherpa-onnx' },
+  { pkg: '@anthropic-ai/sdk', name: 'Anthropic SDK', use: 'useAnthropic', url: 'https://github.com/anthropics/anthropic-sdk-typescript' },
+  { name: 'Silero VAD', use: 'useSilero', license: 'MIT', url: 'https://github.com/snakers4/silero-vad' },
+  { name: 'Handy', use: 'useHandy', license: 'MIT', url: 'https://github.com/cjpais/Handy' },
+];
+ipcMain.handle('ui:components', () =>
+  COMPONENTS.map(({ pkg, ...c }) => {
+    if (!pkg) return c;
+    try {
+      const p = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'node_modules', pkg, 'package.json'), 'utf8'));
+      return { ...c, version: p.version, license: p.license };
+    } catch {
+      return c;
+    }
+  })
+);
+ipcMain.handle('ui:openLink', (_e, url) => {
+  // only the links of the list above, opened in the user's browser
+  if (COMPONENTS.some((c) => c.url === url)) shell.openExternal(url);
+});
+ipcMain.handle('ui:llmModels', async () => {
+  try {
+    return await listModels(settings.translateProvider, settings.translateBaseUrl, translateKey());
+  } catch {
+    return [];
+  }
+});
+ipcMain.handle('ui:start', async (_e, url) => {
+  await startCall(url);
+  return state();
+});
+ipcMain.handle('ui:roomPassword', async (_e, password) => {
+  if (!call) return;
+  if (!password) return stopCall(); // cancelled
+  roomPassword = password;
+  // let the password page try once more with the new password
+  await call.win.webContents.executeJavaScript("sessionStorage.removeItem('papageiPasswordTries')").catch(() => {});
+  call.win.webContents.reload();
+});
+ipcMain.handle('ui:stop', async () => {
+  await stopCall();
+  return state();
+});
+ipcMain.handle('ui:download', async (_e, id) => {
+  let last = 0;
+  await models.download(modelsRoot, id, (done, total) => {
+    if (Date.now() - last > 300 || done === total) {
+      last = Date.now();
+      toUi('ui:progress', { id, done, total });
+    }
+  });
+  return state();
+});
+ipcMain.handle('ui:saveTranscript', async () => {
+  const segments = call ? call.segments.map((s) => ({ ...s, speaker: speakerName(s.key) })) : lastSegments;
+  const res = await dialog.showSaveDialog(ui, { defaultPath: `${t('transcriptFile')} ${new Date().toISOString().slice(0, 10)}.txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
+  if (res.canceled || !res.filePath) return false;
+  fs.writeFileSync(res.filePath, transcriptText(segments) + '\n', 'utf8');
+  return true;
+});
+
+// ------------------------------------------------------------------ start
+// Models always live in the normal profile; test runs can use a profile of their own (PAPAGEI_USER_DATA)
+// so that they never touch the settings or the call session of a normally started Papagei.
+const defaultUserData = app.getPath('userData');
+if (process.env.PAPAGEI_USER_DATA) app.setPath('userData', process.env.PAPAGEI_USER_DATA);
+else if (!app.requestSingleInstanceLock()) app.quit();
+app.on('second-instance', () => {
+  if (ui && !ui.isDestroyed()) {
+    if (ui.isMinimized()) ui.restore();
+    ui.focus();
+  }
+});
+
+app.whenReady().then(async () => {
+  loadSettings();
+  modelsRoot = path.join(defaultUserData, 'models');
+  ui = new BrowserWindow({
+    width: 980,
+    height: 760,
+    title: 'Papagei',
+    icon: path.join(__dirname, '..', 'assets', 'icon.ico'),
+    webPreferences: { preload: path.join(__dirname, 'ui', 'ui-preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
+  });
+  ui.setMenuBarVisibility(false);
+  await ui.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  // right-click menu for the input fields (Electron has none of its own)
+  ui.webContents.on('context-menu', (_e, params) => {
+    const items = [];
+    if (params.isEditable) {
+      items.push({ label: t('cut'), role: 'cut', enabled: params.editFlags.canCut });
+      items.push({ label: t('copy'), role: 'copy', enabled: params.editFlags.canCopy });
+      items.push({ label: t('paste'), role: 'paste', enabled: params.editFlags.canPaste });
+      items.push({ type: 'separator' }, { label: t('selectAll'), role: 'selectAll' });
+    } else if (params.selectionText) {
+      items.push({ label: t('copy'), role: 'copy' });
+    }
+    if (items.length) Menu.buildFromTemplate(items).popup({ window: ui });
+  });
+  // closing the app during a call: hang up first, then close
+  ui.on('close', (ev) => {
+    if (!call) return;
+    ev.preventDefault();
+    stopCall().finally(() => ui.destroy());
+  });
+  ui.on('closed', () => app.quit());
+  // test runs: change settings during the call, e.g. PAPAGEI_SET_LATER='40:{"videoOutput":"none"};;70:{"videoOutput":"screen"}'
+  for (const step of (process.env.PAPAGEI_SET_LATER || '').split(';;').filter(Boolean)) {
+    const at = step.indexOf(':');
+    setTimeout(() => {
+      Object.assign(settings, JSON.parse(step.slice(at + 1)));
+      log(`settings changed: ${step.slice(at + 1)}`);
+      pushCaptions();
+    }, Number(step.slice(0, at)) * 1000);
+  }
+  // test runs: end the call like the Beenden button after N seconds, then quit
+  if (process.env.PAPAGEI_STOP_AFTER) setTimeout(() => stopCall().finally(() => app.quit()), Number(process.env.PAPAGEI_STOP_AFTER) * 1000);
+  if (process.env.PAPAGEI_AUTOSTART_URL) {
+    startCall(process.env.PAPAGEI_AUTOSTART_URL).catch((e) => log(`start failed: ${e.message}`));
+  }
+});
+
+app.on('window-all-closed', () => app.quit());

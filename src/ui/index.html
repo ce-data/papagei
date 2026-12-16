@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self' 'unsafe-inline'">
+<title>Papagei</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f4f6f9; --card:#fff; --text:#16202e; --muted:#5b6b7f; --line:#d5dce6; --accent:#621a7b; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#101826; --card:#182334; --text:#e8eef5; --muted:#9fb3c8; --line:#2a3b52; --accent:#2ec4c7; } }
+  * { box-sizing: border-box; }
+  html { height:100%; }
+  body { margin:0; font:14px "Segoe UI",sans-serif; background:var(--bg); color:var(--text); display:flex; flex-direction:column; height:100vh; }
+  .brand { display:flex; align-items:center; gap:10px; padding:10px 18px; background:#22063a; color:#fff; }
+  .brand img { height:44px; }
+  .brand .name { font-size:22px; font-weight:700; }
+  .brand .claim { color:#c7bcd9; flex:1; }
+  .brand .by { color:#c7bcd9; font-size:12px; }
+  .brand img.cedata { height:26px; }
+  header { padding:14px 18px 6px; display:flex; gap:10px; align-items:center; }
+  header input { flex:1; }
+  input, select, button { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--text); }
+  button { cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button:disabled { opacity:.5; cursor:default; }
+  fieldset { margin:6px 18px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; }
+  legend { color:var(--muted); padding:0 6px; }
+  label { display:flex; flex-direction:column; gap:3px; color:var(--muted); font-size:12px; }
+  label.check { flex-direction:row; align-items:center; gap:7px; font-size:14px; color:var(--text); }
+  .row { display:flex; gap:6px; }
+  .hint { grid-column:1 / -1; color:var(--muted); font-size:12px; min-height:16px; }
+  .row select { flex:1; min-width:0; }
+  #transcript { flex:1; margin:8px 18px; padding:12px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  .seg { margin-bottom:10px; }
+  .seg .who { color:var(--accent); font-weight:600; font-size:12px; }
+  .seg .interim { color:var(--muted); }
+  .seg .tr { color:var(--muted); font-style:italic; }
+  section { flex:1; display:flex; flex-direction:column; min-height:0; }
+  section[hidden] { display:none; }
+  .scroll { flex:1; overflow:auto; padding-bottom:12px; }
+  .viewhead { display:flex; align-items:center; gap:12px; padding:12px 18px 4px; }
+  .viewhead h2 { margin:0; font-size:17px; }
+  .brand button { background:transparent; border-color:#6b4a8a; color:#fff; }
+  fieldset.wide { display:block; }
+  #components { width:100%; border-collapse:collapse; font-size:13px; }
+  #components td { padding:3px 10px 3px 0; vertical-align:top; }
+  #components a { color:var(--accent); cursor:pointer; text-decoration:underline; }
+  .live { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; padding:4px 18px 2px; align-items:end; }
+  .live select, .live input { width:100%; }
+  dialog { border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); padding:18px 20px; width:340px; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  dialog h3 { margin:0 0 6px; }
+  dialog p { margin:0 0 10px; color:var(--muted); }
+  dialog input { width:100%; }
+  dialog .buttons { display:flex; justify-content:flex-end; gap:8px; margin-top:14px; }
+  #version { color:var(--muted); font-size:12px; white-space:nowrap; }
+  footer { padding:6px 18px 12px; display:flex; gap:10px; align-items:center; color:var(--muted); font-size:12px; }
+  #log { flex:1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+</style>
+</head>
+<body>
+<div class="brand"><img src="../../assets/papagei.svg" alt=""><span class="name">Papagei</span><span class="claim" data-i18n="claim"></span><button id="openSettings">⚙ <span data-i18n="settings"></span></button><span class="by">by</span><img class="cedata" src="../../assets/logo-nav-dark.svg" alt="ce-data"></div>
+<section id="mainView">
+<header>
+  <input id="url" data-i18n-placeholder="urlPlaceholder">
+  <button id="start" class="primary" data-i18n="join"></button>
+  <button id="stop" disabled data-i18n="leave"></button>
+</header>
+<div class="live">
+  <label><span data-i18n="videoShows"></span>
+    <select id="layout"><option value="original" data-i18n="layoutOriginal"></option><option value="translation" data-i18n="layoutTranslation"></option><option value="side" data-i18n="layoutSide"></option><option value="both" data-i18n="layoutBoth"></option></select>
+  </label>
+  <label><span data-i18n="output"></span>
+    <select id="videoOutput"><option value="screen" data-i18n="outputScreen"></option><option value="camera" data-i18n="outputCamera"></option><option value="both" data-i18n="outputBoth"></option><option value="none" data-i18n="outputNone"></option></select>
+  </label>
+  <label><span data-i18n="fontSize"></span>
+    <input id="fontSize" type="number" min="14" max="72" step="2">
+  </label>
+</div>
+<div id="transcript"></div>
+<footer><span id="log"></span><span id="version"></span><button id="save" data-i18n="saveTranscript"></button></footer>
+</section>
+<section id="settingsView" hidden>
+<div class="viewhead"><button id="back" data-i18n="back"></button><h2 data-i18n="settings"></h2></div>
+<div class="scroll">
+<fieldset>
+  <legend data-i18n="appSection"></legend>
+  <label><span data-i18n="appLanguage"></span>
+    <select id="uiLanguage"><option value="" data-i18n="systemLanguage"></option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option></select>
+  </label>
+  <label><span data-i18n="botName"></span>
+    <input id="botName" type="text" maxlength="60">
+  </label>
+  <label class="check"><input id="showCallWindow" type="checkbox"> <span data-i18n="showBotWindow"></span></label>
+</fieldset>
+<fieldset>
+  <legend data-i18n="speechRecognition"></legend>
+  <label><span data-i18n="model"></span>
+    <span class="row"><select id="engine"></select><button id="download" data-i18n="download"></button></span>
+  </label>
+  <label><span data-i18n="spokenLanguage"></span>
+    <select id="language"><option value="" data-i18n="automatic"></option><option value="de" data-lang="de"></option><option value="en" data-lang="en"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="it" data-lang="it"></option></select>
+  </label>
+  <label><span data-i18n="apiKeyCloud"></span>
+    <input id="apiKey" type="password">
+  </label>
+  <div id="modelInfo" class="hint"></div>
+</fieldset>
+<fieldset>
+  <legend data-i18n="translation"></legend>
+  <label class="check"><input id="translate" type="checkbox"> <span data-i18n="translateTo"></span>
+    <select id="targetLanguage"><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
+  </label>
+  <label><span data-i18n="translateVia"></span>
+    <select id="translateProvider"><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
+  </label>
+  <label><span data-i18n="apiKeyTranslation"></span>
+    <input id="translateKey" type="password">
+  </label>
+  <label><span data-i18n="serviceUrl"></span>
+    <input id="translateBaseUrl" type="text">
+  </label>
+  <label><span data-i18n="model"></span>
+    <input id="translateModel" type="text" list="llmModels"><datalist id="llmModels"></datalist>
+  </label>
+</fieldset>
+<fieldset class="wide">
+  <legend data-i18n="components"></legend>
+  <table id="components"></table>
+  <div class="hint" data-i18n="componentsHint"></div>
+</fieldset>
+</div>
+</section>
+<dialog id="passwordDialog">
+  <form method="dialog">
+    <h3 data-i18n="roomPassword"></h3>
+    <p id="passwordHint"></p>
+    <input id="roomPassword" type="password" autocomplete="off">
+    <div class="buttons"><button type="button" id="passwordCancel" data-i18n="cancel"></button><button value="ok" class="primary" data-i18n="join"></button></div>
+  </form>
+</dialog>
+<script src="ui.js"></script>
+</body>
+</html>

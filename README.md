@@ -1,0 +1,76 @@
+# Papagei
+
+Desktop app (Electron) that joins a video call as its own participant, transcribes what is said live,
+optionally translates it, and shows the captions as **its own video stream** in the call.
+First target: Nextcloud Talk. Proof of concept, started 2026-12-16.
+
+## How it works
+
+```
+call window (embedded Chromium, opens the normal Talk web client)
+  page hook (src/call-preload.js, injected before any page script)
+    - camera = caption canvas, microphone = silence (no real device is ever opened)
+    - every remote audio track -> 16 kHz mono PCM -> main process
+    - signaling messages -> which track belongs to which participant
+main process (src/main.js)
+  per speaker: VAD (silero) -> utterances -> speech engine -> interim + final text   (src/stt.js)
+  final text -> optional translation (OpenAI-compatible chat API)                    (src/translate.js)
+  captions -> control window + caption canvas in the call
+```
+
+- **Speech engines:** local GGUF models through `transcribe-cpp` (the engine of the Handy app; CPU or Vulkan GPU).
+  The model list is Handy's curated catalog (`src/catalog.json`, rebuilt with `scripts/update-catalog.js`), downloaded
+  on demand into `%APPDATA%\papagei\models`, pinned by revision, size and SHA-256. Default: Parakeet Ultra.
+  `sherpa-onnx-node` only provides the voice activity detection. Or any OpenAI-compatible `/audio/transcriptions` service.
+- **Translation:** TensorX, Anthropic Claude (official SDK), a local OpenAI-compatible service (Ollama, LM Studio) or a
+  custom URL; one stored key per provider.
+- **Speakers:** each participant is a separate audio track, so no speaker recognition is needed. Names come from
+  the High Performance Backend signaling (join events, nick changes); without them "Sprecher 1", "Sprecher 2".
+- **Joining:** the link gets `#direct-call`; the hook fills in the bot's guest name and presses the join button.
+  The call window uses its own persistent session (`persist:call`), so a bot account can stay logged in.
+- **Consent notice:** when the camera starts, the video shows an info screen for `noticeSeconds` first.
+- **API key** (cloud speech, translation): stored encrypted with Windows DPAPI (`safeStorage`) in
+  `%APPDATA%\papagei\settings.json`; `PAPAGEI_API_KEY` overrides it for one run.
+
+## Run
+
+```bash
+npm install --ignore-scripts          # then once: node node_modules/electron/install.js
+npm start
+```
+
+Environment for tests: `PAPAGEI_AUTOSTART_URL` (join at once), `PAPAGEI_TRANSCRIPT_LOG` (append final
+segments to a TSV file), `PAPAGEI_PAGE_CONSOLE=1` (print the call page's console).
+
+`node test/stt-wav.js <16k-mono.wav> [parakeet-v3|cohere-transcribe|cloud] [--realtime]` runs a WAV through the
+same pipeline without a call.
+
+## Third-party code (audited 2026-12-16, re-audit on every version bump)
+
+| Package | Version | Notes |
+|---|---|---|
+| `electron` | 45.7.0 | installed with `--ignore-scripts`; `install.js` read (downloads the release zip from GitHub, checks it against the bundled `checksums.json`), then run by hand |
+| `sherpa-onnx-node` + `sherpa-onnx-win-x64` | 2.0.4 | no install scripts, SLSA provenance, registry signatures verified; JS wrappers contain no network or process calls; native part = `sherpa-onnx.node` + onnxruntime DLLs |
+| `transcribe-cpp` + `@transcribe-cpp/win32-x64-cpu-vulkan` | 0.6.0 | no install scripts; registry signatures verified; JS has no network/process calls; native DLLs byte-identical (SHA-256) to the GitHub release asset `transcribe-native-0.6.0-windows-x86_64-cpu-vulkan.tar.gz`; Authenticode status not checked |
+| `koffi` (dependency of transcribe-cpp) | 3.5.0 | installed with `--ignore-scripts` (its install script only selects a prebuilt binary); loads from the prebuilt `@koromix/koffi-win32-x64` |
+| `@anthropic-ai/sdk` | 1.22.0 | no install scripts, SLSA provenance, signatures verified; published by Anthropic |
+| `@electron/packager` (dev, build only) | 20.3.1 | official Electron project; no install scripts, SLSA provenance, signatures verified |
+
+Models are data files (ONNX) from Hugging Face / the sherpa-onnx GitHub releases.
+
+## Build (Windows)
+
+`npm run build` packages the app with `@electron/packager` into `dist/<version>/Papagei-win32-x64/` (`Papagei.exe` plus
+resources, no installer). Sign `Papagei.exe` before handing the folder out. Speech models are not included;
+the app downloads the chosen model on first use.
+
+## License
+
+MIT, see [LICENSE](LICENSE). The ce-data logo (`assets/logo-*.svg`) is a trademark of ce-data and not covered by
+the MIT license; replace it in a fork. Third-party components keep their own licenses (listed in the app under
+Einstellungen); speech models are licensed by their respective publishers.
+
+## Not done yet
+
+Posting captions and the final transcript file into the room chat, bot account login flow, hidden call
+window, tray icon, installer + code signing, more models (catalog like Handy's), Teams / Google Meet.
