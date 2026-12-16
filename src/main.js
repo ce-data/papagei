@@ -32,6 +32,8 @@ const DEFAULTS = {
   language: '', // spoken language hint, empty = automatic
   cloudProvider: 'tensorx', // tensorx | openai | custom (any service with an OpenAI-compatible /audio/transcriptions)
   cloudKeysEnc: {}, // one stored key per cloud speech provider
+  cloudChoices: {}, // per cloud speech provider the address and model used last: { url, model }
+  translateChoices: {}, // the same per translation provider
   cloudBaseUrl: 'https://api.tensorx.ai/v1',
   cloudModel: 'Systran/faster-whisper-large-v3',
   translate: false,
@@ -705,7 +707,10 @@ ipcMain.handle('ui:state', () => state());
 // Takes over changed settings; what can change during a call takes effect at once.
 function applySettings(rest) {
   const chatBefore = chatMode();
-  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && k !== 'ncAccounts') settings[k] = rest[k];
+  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && !k.endsWith('Choices') && k !== 'ncAccounts') settings[k] = rest[k];
+  // remembered per provider, so switching away and back brings address and model back
+  settings.cloudChoices = { ...settings.cloudChoices, [settings.cloudProvider]: { url: settings.cloudBaseUrl, model: settings.cloudModel } };
+  settings.translateChoices = { ...settings.translateChoices, [settings.translateProvider]: { url: settings.translateBaseUrl, model: settings.translateModel } };
   if (call && chatMode() !== chatBefore) {
     // switched during the call: say so in the chat when it starts; when it stops, post what is still waiting
     if (chatMode() === 'off') {

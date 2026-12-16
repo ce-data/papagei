@@ -234,16 +234,16 @@ $('speechProvider').addEventListener('change', () => {
   else {
     $('engine').value = 'cloud';
     $('cloudProvider').value = provider;
-    const preset = CLOUD[provider];
-    if (preset) {
-      $('cloudBaseUrl').value = preset.url;
-      $('cloudModel').value = preset.model;
-    }
+    // what was used with this provider last, else its defaults
+    const preset = (current.settings.cloudChoices || {})[provider] || CLOUD[provider] || { url: '', model: '' };
+    $('cloudBaseUrl').value = preset.url;
+    $('cloudModel').value = preset.model;
   }
   save();
 });
 $('translateProvider').addEventListener('change', () => {
-  const preset = PROVIDERS[$('translateProvider').value];
+  const provider = $('translateProvider').value;
+  const preset = (current.settings.translateChoices || {})[provider] || PROVIDERS[provider] || { url: '', model: '' };
   if (preset) {
     $('translateBaseUrl').value = preset.url;
     $('translateModel').value = preset.model;
