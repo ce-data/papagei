@@ -27,6 +27,8 @@ for (const m of require('./catalog.json').models) {
   const langs = m.languages.length === 1 ? m.languages[0].toUpperCase() : `${m.languages.length} {languages}`;
   MODELS[m.id] = {
     label: `${m.name} (${langs}, ${mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : mb + ' MB'})`,
+    name: m.name,
+    sizeText: mb >= 1000 ? (mb / 1000).toFixed(1) + ' GB' : mb + ' MB',
     description: m.description,
     kind: 'gguf',
     languages: m.languages,
@@ -61,7 +63,7 @@ function withId(id) {
 function list(root) {
   return Object.keys(MODELS).map((id) => {
     const def = withId(id);
-    return { id, label: def.label, description: def.description, languages: def.languages, errorPercent: def.errorPercent, speed: def.speed, installed: isInstalled(root, def) };
+    return { id, label: def.label, name: def.name, sizeText: def.sizeText, description: def.description, languages: def.languages, errorPercent: def.errorPercent, speed: def.speed, installed: isInstalled(root, def) };
   });
 }
 

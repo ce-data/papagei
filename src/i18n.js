@@ -3,6 +3,15 @@
 'use strict';
 
 const en = {
+  groupInstalled: 'Downloaded',
+  groupMulti: 'Multilingual',
+  groupSingle: 'One language',
+  groupCloud: 'Cloud service',
+  colLanguages: 'Languages',
+  colSize: 'Size',
+  colErrors: 'Word errors DE / EN',
+  otherModel: 'other model …',
+  cloudRow: 'Recognition at a cloud service',
   transcriptFile: 'Transcript',
   botName: 'Name of the bot in the call',
   claim: 'Live transcription for video calls',
@@ -87,6 +96,15 @@ const en = {
 };
 
 const de = {
+  groupInstalled: 'Geladen',
+  groupMulti: 'Mehrsprachig',
+  groupSingle: 'Eine Sprache',
+  groupCloud: 'Cloud-Dienst',
+  colLanguages: 'Sprachen',
+  colSize: 'Größe',
+  colErrors: 'Wortfehler DE / EN',
+  otherModel: 'anderes Modell …',
+  cloudRow: 'Erkennung bei einem Cloud-Dienst',
   transcriptFile: 'Transkript',
   botName: 'Name des Bots im Gespräch',
   claim: 'Live-Transkription für Videogespräche',
@@ -169,6 +187,15 @@ const de = {
 };
 
 const fr = {
+  groupInstalled: 'Téléchargés',
+  groupMulti: 'Multilingues',
+  groupSingle: 'Une seule langue',
+  groupCloud: 'Service cloud',
+  colLanguages: 'Langues',
+  colSize: 'Taille',
+  colErrors: 'Erreurs de mots DE / EN',
+  otherModel: 'autre modèle …',
+  cloudRow: 'Reconnaissance auprès d’un service cloud',
   transcriptFile: 'Transcription',
   botName: "Nom du bot dans l'appel",
   claim: 'Transcription en direct pour les appels vidéo',
@@ -251,6 +278,15 @@ const fr = {
 };
 
 const it = {
+  groupInstalled: 'Scaricati',
+  groupMulti: 'Multilingue',
+  groupSingle: 'Una sola lingua',
+  groupCloud: 'Servizio cloud',
+  colLanguages: 'Lingue',
+  colSize: 'Dimensione',
+  colErrors: 'Errori di parole DE / EN',
+  otherModel: 'altro modello …',
+  cloudRow: 'Riconoscimento presso un servizio cloud',
   transcriptFile: 'Trascrizione',
   botName: 'Nome del bot nella chiamata',
   claim: 'Trascrizione in tempo reale per le videochiamate',

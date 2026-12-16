@@ -1,4 +1,4 @@
-// Translation of finished caption segments through an OpenAI-compatible chat API.
+// Translation of finished caption segments: Claude API, OpenAI API or any OpenAI-compatible chat service.
 'use strict';
 
 const LANGUAGE_NAMES = { de: 'German', en: 'English', pl: 'Polish', fr: 'French', es: 'Spanish', it: 'Italian', nl: 'Dutch', tr: 'Turkish', pt: 'Portuguese' };
@@ -55,7 +55,11 @@ class AnthropicTranslator {
 
 // Translation through any OpenAI-compatible chat service (TensorX, Ollama, LM Studio, ...).
 class Translator {
-  constructor({ baseUrl, apiKey, model, target, timeoutMs = 15000 }) {
+  constructor({ baseUrl, apiKey, model, target, timeoutMs = 15000, openai = false }) {
+    // OpenAI itself: newer models want max_completion_tokens, and which value switches thinking off differs
+    // by model generation ('none', 'minimal', or the parameter is unknown) -> try in this order, keep what works
+    this.openai = openai;
+    this.efforts = openai ? ['none', 'minimal', null] : ['none'];
     this.url = baseUrl.replace(/\/+$/, '') + '/chat/completions';
     this.apiKey = apiKey;
     this.model = model;
@@ -67,21 +71,27 @@ class Translator {
   async translate(text, context = []) {
     const system = systemPrompt(this.target);
     const user = userPrompt(text, context);
-    const res = await fetch(this.url, {
-      method: 'POST',
-      headers: { ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}), 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: this.model,
-        messages: [
-          { role: 'system', content: system },
-          { role: 'user', content: user },
-        ],
-        // some hosted models think at full depth unless told not to, which costs many seconds per caption
-        reasoning_effort: 'none',
-        max_tokens: 400,
-      }),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    let res;
+    for (;;) {
+      const effort = this.efforts[0];
+      res = await fetch(this.url, {
+        method: 'POST',
+        headers: { ...(this.apiKey ? { Authorization: `Bearer ${this.apiKey}` } : {}), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: this.model,
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: user },
+          ],
+          // some hosted models think at full depth unless told not to, which costs many seconds per caption
+          ...(effort ? { reasoning_effort: effort } : {}),
+          ...(this.openai ? { max_completion_tokens: 2000 } : { max_tokens: 400 }),
+        }),
+        signal: AbortSignal.timeout(this.timeoutMs),
+      });
+      if (res.status !== 400 || this.efforts.length < 2) break;
+      this.efforts.shift(); // this model does not take that value: try the next one
+    }
     if (!res.ok) throw new Error(`translation API ${res.status}`);
     const data = await res.json();
     return ((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
@@ -89,7 +99,7 @@ class Translator {
 }
 
 function createTranslator(provider, options) {
-  return provider === 'anthropic' ? new AnthropicTranslator(options) : new Translator(options);
+  return provider === 'anthropic' ? new AnthropicTranslator(options) : new Translator({ ...options, openai: provider === 'openai' });
 }
 
 // Model ids a service offers, for the model picker.
@@ -102,7 +112,11 @@ async function listModels(provider, baseUrl, apiKey) {
   const res = await fetch(baseUrl.replace(/\/+$/, '') + '/models', { headers: apiKey ? { Authorization: `Bearer ${apiKey}` } : {}, signal: AbortSignal.timeout(6000) });
   if (!res.ok) throw new Error(`model list ${res.status}`);
   const data = await res.json();
-  return (data.data || []).map((m) => m.id).filter(Boolean).sort();
+  let ids = (data.data || []).map((m) => m.id).filter(Boolean);
+  // OpenAI lists everything it serves: keep the chat models
+  if (provider === 'openai') ids = ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/embedding|tts|whisper|transcribe|audio|realtime|image|moderation|search|instruct/.test(id));
+  // no speech, voice or embedding models in a list for translation
+  return ids.filter((id) => !/whisper|tts|chatterbox|embed|rerank/i.test(id)).sort();
 }
 
 module.exports = { Translator, AnthropicTranslator, createTranslator, LANGUAGE_NAMES, listModels };

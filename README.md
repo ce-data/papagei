@@ -22,7 +22,7 @@ main process (src/main.js)
   The model list is Handy's curated catalog (`src/catalog.json`, rebuilt with `scripts/update-catalog.js`), downloaded
   on demand into `%APPDATA%\papagei\models`, pinned by revision, size and SHA-256. Default: Parakeet Ultra.
   `sherpa-onnx-node` only provides the voice activity detection. Or any OpenAI-compatible `/audio/transcriptions` service.
-- **Translation:** TensorX, Anthropic Claude (official SDK), a local OpenAI-compatible service (Ollama, LM Studio) or a
+- **Translation:** TensorX, Anthropic Claude (official SDK), OpenAI, a local OpenAI-compatible service (Ollama, LM Studio) or a
   custom URL; one stored key per provider.
 - **Speakers:** each participant is a separate audio track, so no speaker recognition is needed. Names come from
   the High Performance Backend signaling (join events, nick changes); without them "Sprecher 1", "Sprecher 2".
