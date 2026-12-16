@@ -42,6 +42,10 @@ function render(state) {
   const keyless = ['local', 'builtin'].includes(state.settings.translateProvider);
   $('translateKey').placeholder = keyless ? t('keyNotNeeded') : state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
   $('translateKey').disabled = keyless;
+  // the built-in translation has neither key nor address: without them the model moves up next to the provider
+  const builtinTranslation = state.settings.translateProvider === 'builtin';
+  $('translateKey').closest('label').hidden = builtinTranslation;
+  $('translateBaseUrl').closest('label').hidden = builtinTranslation;
   renderLlm();
   $('cloudBaseUrl').disabled = state.settings.cloudProvider !== 'custom';
   $('translateBaseUrl').disabled = ['tensorx', 'anthropic', 'openai', 'builtin'].includes(state.settings.translateProvider);
