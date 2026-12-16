@@ -25,6 +25,8 @@ function pageHook(cfg) {
 
   // ---------------------------------------------------------------- participants (HPB signaling)
   const offerOwner = new Map(); // SDP origin line -> signaling session id of the publisher
+  const screenOwner = new Map(); // the same for offers of screen shares
+  const remoteScreens = new Set(); // peer connections that carry somebody else's screen share
   const originOf = (sdp) => (/^o=.*$/m.exec(sdp || '') || [''])[0].trim();
 
   function onSignaling(msg) {
@@ -37,8 +39,8 @@ function pageHook(cfg) {
       } else if (msg.type === 'message' && msg.message && msg.message.data) {
         const sid = msg.message.sender && msg.message.sender.sessionid;
         const data = msg.message.data;
-        if (data.type === 'offer' && data.payload && data.payload.sdp && data.roomType !== 'screen') {
-          offerOwner.set(originOf(data.payload.sdp), sid);
+        if (data.type === 'offer' && data.payload && data.payload.sdp) {
+          (data.roomType === 'screen' ? screenOwner : offerOwner).set(originOf(data.payload.sdp), sid);
         } else if (data.type === 'nickChanged' && sid) {
           const name = typeof data.payload === 'string' ? data.payload : data.payload && data.payload.name;
           if (name) bridge.event({ type: 'name', sid, name });
@@ -134,9 +136,30 @@ function pageHook(cfg) {
     }
 
     setRemoteDescription(desc, ...rest) {
-      const sid = desc && desc.type === 'offer' && offerOwner.get(originOf(desc.sdp));
+      const origin = desc && desc.type === 'offer' ? originOf(desc.sdp) : '';
+      const sid = origin && offerOwner.get(origin);
       if (sid) this.__csKey = sid;
+      const sharer = origin && screenOwner.get(origin);
+      if (sharer) {
+        // somebody else shares a screen: its sound belongs to that participant, and while it runs
+        // our own share is not what people look at (see wantCamera)
+        this.__csKey = `${sharer}:screen`;
+        remoteScreens.add(this);
+        bridge.event({ type: 'log', text: 'another participant shares a screen' });
+        this.addEventListener('connectionstatechange', () => {
+          if (['closed', 'failed'].includes(this.connectionState)) this.__screenGone();
+        });
+      }
       return super.setRemoteDescription(desc, ...rest);
+    }
+
+    __screenGone() {
+      if (remoteScreens.delete(this)) bridge.event({ type: 'log', text: 'the other screen share ended' });
+    }
+
+    close() {
+      this.__screenGone();
+      return super.close();
     }
   };
   window.RTCPeerConnection = Hooked;
@@ -433,7 +456,9 @@ function pageHook(cfg) {
 
   const wantCamera = () => {
     const mode = outputMode();
-    return mode === 'camera' || mode === 'both' || mode === 'none';
+    // screen share mode while somebody else shares: people look at the other screen, so the captions
+    // also go to the camera picture until that share ends
+    return mode === 'camera' || mode === 'both' || mode === 'none' || (mode === 'screen' && remoteScreens.size > 0);
   };
   let screenTrack = null;
   const wantScreen = () => {

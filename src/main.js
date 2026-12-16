@@ -134,7 +134,9 @@ function log(text) {
 // ------------------------------------------------------------------ pipeline
 function speakerName(key) {
   if (call.names.has(key)) return call.names.get(key);
-  if (!call.anon.has(key)) call.anon.set(key, `Sprecher ${call.anon.size + 1}`);
+  // sound of a shared screen (a video, a second microphone): named after the participant who shares
+  if (key.endsWith(':screen')) return t('screenSound', { name: speakerName(key.slice(0, -7)) });
+  if (!call.anon.has(key)) call.anon.set(key, t('speakerN', { n: call.anon.size + 1 }));
   return call.anon.get(key);
 }
 

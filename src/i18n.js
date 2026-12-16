@@ -3,6 +3,8 @@
 'use strict';
 
 const en = {
+  screenSound: '{name} (screen share)',
+  speakerN: 'Speaker {n}',
   groupInstalled: 'Downloaded',
   groupMulti: 'Multilingual',
   groupSingle: 'One language',
@@ -96,6 +98,8 @@ const en = {
 };
 
 const de = {
+  screenSound: '{name} (Bildschirmfreigabe)',
+  speakerN: 'Sprecher {n}',
   groupInstalled: 'Geladen',
   groupMulti: 'Mehrsprachig',
   groupSingle: 'Eine Sprache',
@@ -187,6 +191,8 @@ const de = {
 };
 
 const fr = {
+  screenSound: '{name} (partage d’écran)',
+  speakerN: 'Intervenant {n}',
   groupInstalled: 'Téléchargés',
   groupMulti: 'Multilingues',
   groupSingle: 'Une seule langue',
@@ -278,6 +284,8 @@ const fr = {
 };
 
 const it = {
+  screenSound: '{name} (schermo condiviso)',
+  speakerN: 'Partecipante {n}',
   groupInstalled: 'Scaricati',
   groupMulti: 'Multilingue',
   groupSingle: 'Una sola lingua',
