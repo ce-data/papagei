@@ -59,19 +59,23 @@
   .tabs button { border:none; border-bottom:3px solid transparent; border-radius:6px 6px 0 0; background:transparent; color:var(--muted); padding:8px 14px; }
   .tabs button.active { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
   .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; margin-top:8px; }
+  .grid.top { margin:0 0 8px; }
+  fieldset.wide > .hint { margin-top:8px; }
+  .grid[hidden] { display:none; }
+  .models tr.none td { color:var(--muted); padding:10px; white-space:normal; }
   .modelbox { max-height:330px; overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--card); }
-  #modelList { width:100%; border-collapse:collapse; font-size:13px; }
+  .models { width:100%; border-collapse:collapse; font-size:13px; }
   #modelInfo { margin:6px 0 2px; }
-  #modelList th { white-space:nowrap; position:sticky; top:0; background:var(--card); text-align:left; font-weight:400; color:var(--muted); font-size:12px; padding:5px 10px; border-bottom:1px solid var(--line); }
-  #modelList td { padding:4px 10px; white-space:nowrap; }
-  #modelList td.name { width:99%; white-space:normal; }
-  #modelList tr.group td { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding-top:9px; }
-  #modelList tr.model { cursor:pointer; }
-  #modelList tr.model:hover { background:color-mix(in srgb, var(--accent) 12%, transparent); }
-  #modelList tr.selected { background:color-mix(in srgb, var(--accent) 22%, transparent); }
-  #modelList tr.selected td.name { font-weight:600; }
-  #modelList tr.missing td { color:var(--muted); }
-  #modelList button { padding:2px 9px; font-size:12px; }
+  .models th { white-space:nowrap; position:sticky; top:0; background:var(--card); text-align:left; font-weight:400; color:var(--muted); font-size:12px; padding:5px 10px; border-bottom:1px solid var(--line); }
+  .models td { padding:4px 10px; white-space:nowrap; }
+  .models td.name { width:99%; white-space:normal; }
+  .models tr.group td { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.05em; padding-top:9px; }
+  .models tr.model { cursor:pointer; }
+  .models tr.model:hover { background:color-mix(in srgb, var(--accent) 12%, transparent); }
+  .models tr.selected { background:color-mix(in srgb, var(--accent) 22%, transparent); }
+  .models tr.selected td.name { font-weight:600; }
+  .models tr.missing td { color:var(--muted); }
+  .models button { padding:2px 9px; font-size:12px; }
   #components { width:100%; border-collapse:collapse; font-size:13px; }
   #components td { padding:3px 10px 3px 0; vertical-align:top; }
   #components a { color:var(--accent); cursor:pointer; text-decoration:underline; }
@@ -165,47 +169,60 @@
   <label class="check span2"><input id="chatAuto" type="checkbox"> <span data-i18n="chatAuto"></span></label>
   <div class="hint" data-i18n="chatHint"></div>
 </fieldset>
-<fieldset class="wide" data-tab="speech">
+<fieldset data-tab="speech">
   <legend data-i18n="speechRecognition"></legend>
-  <input id="engine" type="hidden">
-  <div class="modelbox"><table id="modelList"></table></div>
-  <div id="modelInfo" class="hint"></div>
-  <div class="grid">
-    <label><span data-i18n="spokenLanguage"></span>
-      <select id="language"><option value="" data-i18n="automatic"></option><option value="de" data-lang="de"></option><option value="en" data-lang="en"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="it" data-lang="it"></option></select>
+  <label><span data-i18n="spokenLanguage"></span>
+    <select id="language"><option value="" data-i18n="automatic"></option><option value="de" data-lang="de"></option><option value="en" data-lang="en"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="it" data-lang="it"></option></select>
+  </label>
+</fieldset>
+<fieldset class="wide" data-tab="speech">
+  <legend data-i18n="sectionProvider"></legend>
+  <input id="engine" type="hidden"><input id="localEngine" type="hidden"><input id="cloudProvider" type="hidden">
+  <div class="grid top">
+    <label><span data-i18n="provider"></span>
+      <select id="speechProvider"><option value="builtin" data-i18n="providerBuiltin"></option><option value="tensorx">TensorX (Cloud)</option><option value="openai">OpenAI (Cloud)</option><option value="custom" data-i18n="providerCustom"></option></select>
     </label>
-    <label><span data-i18n="cloudProvider"></span>
-      <select id="cloudProvider"><option value="tensorx">TensorX</option><option value="openai">OpenAI</option><option value="custom" data-i18n="providerCustom"></option></select>
-    </label>
-    <label><span data-i18n="apiKeyCloud"></span>
+    <label><span data-i18n="apiKey"></span>
       <input id="apiKey" type="password">
     </label>
     <label><span data-i18n="serviceUrl"></span>
       <input id="cloudBaseUrl" type="text">
     </label>
-    <label><span data-i18n="cloudModel"></span>
-      <select id="cloudModelSelect" hidden></select><input id="cloudModel" type="text">
+  </div>
+  <div class="modelbox"><table id="modelList" class="models"></table></div>
+  <div class="grid">
+    <label><span data-i18n="modelName"></span>
+      <input id="cloudModel" type="text">
     </label>
   </div>
+  <div id="modelInfo" class="hint"></div>
 </fieldset>
 <fieldset data-tab="translation">
   <legend data-i18n="translation"></legend>
-  <label class="check"><input id="translate" type="checkbox"> <span data-i18n="translateTo"></span>
+  <label class="check span2"><input id="translate" type="checkbox"> <span data-i18n="translateTo"></span>
     <select id="targetLanguage"><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
   </label>
-  <label><span data-i18n="translateVia"></span>
-    <select id="translateProvider"><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="builtin" data-i18n="providerBuiltin"></option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
-  </label>
-  <label><span data-i18n="apiKeyTranslation"></span>
-    <input id="translateKey" type="password">
-  </label>
-  <label><span data-i18n="serviceUrl"></span>
-    <input id="translateBaseUrl" type="text">
-  </label>
-  <label><span data-i18n="model"></span>
-    <select id="translateModelSelect" hidden></select><input id="translateModel" type="text">
-  </label>
-  <div id="llmBox" class="hint" hidden><span id="llmState"></span> <a id="llmPage" href="#"></a> <button id="llmDownload" type="button" data-i18n="llmDownload"></button><br><span data-i18n="llmHint"></span></div>
+</fieldset>
+<fieldset class="wide" data-tab="translation">
+  <legend data-i18n="sectionProvider"></legend>
+  <div class="grid top">
+    <label><span data-i18n="provider"></span>
+      <select id="translateProvider"><option value="builtin" data-i18n="providerBuiltin"></option><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
+    </label>
+    <label><span data-i18n="apiKey"></span>
+      <input id="translateKey" type="password">
+    </label>
+    <label><span data-i18n="serviceUrl"></span>
+      <input id="translateBaseUrl" type="text">
+    </label>
+  </div>
+  <div class="modelbox"><table id="llmList" class="models"></table></div>
+  <div class="grid">
+    <label><span data-i18n="modelName"></span>
+      <input id="translateModel" type="text">
+    </label>
+  </div>
+  <div id="llmInfo" class="hint"><span id="llmState"></span> <a id="llmPage" href="#"></a><br><span id="llmHint"></span></div>
 </fieldset>
 <fieldset class="wide" data-tab="about">
   <legend>Papagei</legend>

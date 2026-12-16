@@ -28,6 +28,7 @@ const DEFAULTS = {
   talkClient: 'direct', // direct = own Talk client (API + signalling server), web = remote-controlled Talk web page
   uiLanguage: '', // en | de | fr | it, empty = system language
   engine: 'parakeet-ultra', // a model id from the catalog, or "cloud"
+  localEngine: 'parakeet-ultra', // the model on this computer chosen last, to come back to from a cloud service
   language: '', // spoken language hint, empty = automatic
   cloudProvider: 'tensorx', // tensorx | openai | custom (any service with an OpenAI-compatible /audio/transcriptions)
   cloudKeysEnc: {}, // one stored key per cloud speech provider

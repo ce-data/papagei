@@ -33,6 +33,7 @@ const LLM_MODELS = [
     id: 'hy-mt3-1.8b',
     name: 'Hy-MT3 1.8B',
     sizeText: '1.3 GB',
+    description: "Tencent's translation model, small size. The fastest; usable without a graphics card. Now and then a wrong word.",
     license: 'Apache-2.0',
     page: 'https://huggingface.co/tencent/Hy-MT3-1.8B',
     prompt: 'hy-mt',
@@ -42,6 +43,7 @@ const LLM_MODELS = [
     id: 'hy-mt3-7b',
     name: 'Hy-MT3 7B',
     sizeText: '5.1 GB',
+    description: "Tencent's translation model, large size. The best wording in both directions; wants a graphics card.",
     license: 'Apache-2.0',
     page: 'https://huggingface.co/tencent/Hy-MT3-7B',
     prompt: 'hy-mt',
@@ -51,6 +53,7 @@ const LLM_MODELS = [
     id: 'translategemma-4b',
     name: 'TranslateGemma 4B',
     sizeText: '2.5 GB',
+    description: "Google's translation model on Gemma 3. Good wording; tends to reword sentences that already are in the target language.",
     license: 'Gemma Terms of Use',
     page: 'https://huggingface.co/google/translategemma-4b-it',
     prompt: 'gemma-translate',
@@ -74,7 +77,7 @@ function isInstalled(root, def) {
 }
 
 function list(root) {
-  return LLM_MODELS.map((m) => ({ id: m.id, name: m.name, sizeText: m.sizeText, license: m.license, page: m.page, installed: isInstalled(root, m) }));
+  return LLM_MODELS.map((m) => ({ id: m.id, name: m.name, sizeText: m.sizeText, license: m.license, description: m.description, page: m.page, installed: isInstalled(root, m) }));
 }
 
 // Downloads the server's archive, checks it and unpacks what the server needs into dir.

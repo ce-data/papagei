@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'localEngine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -38,35 +38,27 @@ function render(state) {
   $('translate').checked = state.settings.translate;
   $('showCallWindow').checked = state.settings.showCallWindow;
   $('fontSize').value = state.settings.fontSize;
+  // Both tabs work the same way: the provider decides which of key, address and model name are asked for.
+  const speechCloud = state.settings.engine === 'cloud';
+  $('speechProvider').value = speechCloud ? state.settings.cloudProvider : 'builtin';
   $('apiKey').placeholder = state.settings.hasApiKey ? t('keySaved') : t('keyMissing');
-  const keyless = ['local', 'builtin'].includes(state.settings.translateProvider);
-  $('translateKey').placeholder = keyless ? t('keyNotNeeded') : state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
-  $('translateKey').disabled = keyless;
-  // the built-in translation has neither key nor address: without them the model moves up next to the provider
-  const builtinTranslation = state.settings.translateProvider === 'builtin';
-  $('translateKey').closest('label').hidden = builtinTranslation;
-  $('translateBaseUrl').closest('label').hidden = builtinTranslation;
-  renderLlm();
-  $('cloudBaseUrl').disabled = state.settings.cloudProvider !== 'custom';
-  $('translateBaseUrl').disabled = ['tensorx', 'anthropic', 'openai', 'builtin'].includes(state.settings.translateProvider);
+  $('apiKey').closest('label').hidden = !speechCloud;
+  $('cloudBaseUrl').closest('label').hidden = !(speechCloud && state.settings.cloudProvider === 'custom');
+  $('cloudModel').closest('.grid').hidden = !speechCloud;
+  const provider = state.settings.translateProvider;
+  $('translateKey').placeholder = state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
+  $('translateKey').closest('label').hidden = ['builtin', 'local'].includes(provider);
+  $('translateBaseUrl').closest('label').hidden = !['local', 'custom'].includes(provider);
+  $('translateModel').closest('.grid').hidden = provider === 'builtin';
   $('start').disabled = state.running;
   $('stop').disabled = !state.running;
   renderModels();
 }
 
-// Speech models as a table: what is downloaded first, then the rest by accuracy, one row per model.
-function renderModels() {
-  const table = $('modelList');
-  const chosen = $('engine').value;
-  const pct = (v) => (v == null ? '–' : v.toFixed(1) + ' %');
-  const byError = (a, b) => ((a.errorPercent || {}).de ?? 99) - ((b.errorPercent || {}).de ?? 99) || a.name.localeCompare(b.name);
-  const rest = current.models.filter((m) => !m.installed);
-  const groups = [
-    ['groupInstalled', current.models.filter((m) => m.installed).sort(byError)],
-    ['groupMulti', rest.filter((m) => m.languages.length > 1).sort(byError)],
-    ['groupSingle', rest.filter((m) => m.languages.length === 1).sort((a, b) => a.languages[0].localeCompare(b.languages[0]) || a.name.localeCompare(b.name))],
-    ['groupCloud', [{ id: 'cloud', name: current.settings.cloudModel, cloud: true, installed: true }]],
-  ];
+// A list of models to pick from, used by both tabs. groups = [[title or '', [{ id, name, cells, installed }]]];
+// a model with installed === false gets a download button.
+function modelTable(table, { head = [], groups, chosen, empty, onPick, onDownload }) {
+  const columns = head.length + 2;
   const cell = (tr, text, cls) => {
     const td = document.createElement('td');
     if (cls) td.className = cls;
@@ -75,113 +67,155 @@ function renderModels() {
     return td;
   };
   table.textContent = '';
-  const head = document.createElement('tr');
-  for (const key of ['model', 'colLanguages', 'colSize', 'colErrors', '']) {
-    const th = document.createElement('th');
-    th.textContent = key ? t(key) : '';
-    head.append(th);
+  if (head.length) {
+    const tr = document.createElement('tr');
+    for (const key of ['model', ...head, '']) {
+      const th = document.createElement('th');
+      th.textContent = key ? t(key) : '';
+      tr.append(th);
+    }
+    table.append(tr);
   }
-  table.append(head);
+  let rows = 0;
   for (const [title, list] of groups) {
     if (!list.length) continue;
-    const g = document.createElement('tr');
-    g.className = 'group';
-    cell(g, t(title)).colSpan = 5;
-    table.append(g);
+    if (title) {
+      const g = document.createElement('tr');
+      g.className = 'group';
+      cell(g, t(title)).colSpan = columns;
+      table.append(g);
+    }
     for (const m of list) {
+      rows++;
+      const missing = m.installed === false;
       const tr = document.createElement('tr');
-      tr.className = 'model' + (m.id === chosen ? ' selected' : '') + (m.installed ? '' : ' missing');
+      tr.className = 'model' + (m.id === chosen ? ' selected' : '') + (missing ? ' missing' : '');
       cell(tr, m.name, 'name');
-      if (m.cloud) cell(tr, t('cloudRow')).colSpan = 3;
-      else {
-        cell(tr, m.languages.length === 1 ? m.languages[0].toUpperCase() : String(m.languages.length));
-        cell(tr, m.sizeText);
-        const e = m.errorPercent || {};
-        cell(tr, e.de == null && e.en == null ? '–' : `${pct(e.de)} / ${pct(e.en)}`);
-      }
-      const action = cell(tr, m.installed ? (m.id === chosen ? '✓' : '') : '');
-      if (!m.installed) {
+      for (const text of m.cells || []) cell(tr, text);
+      const action = cell(tr, !missing && m.id === chosen ? '✓' : '');
+      if (missing) {
         const b = document.createElement('button');
         b.textContent = t('download');
         b.addEventListener('click', async (ev) => {
           ev.stopPropagation();
           b.disabled = true;
           try {
-            render(await window.api.download(m.id));
-          } catch (e2) {
-            $('log').textContent = String(e2.message || e2);
+            render(await onDownload(m.id));
+          } catch (err) {
+            $('log').textContent = String(err.message || err);
             b.disabled = false;
           }
         });
         action.append(b);
       }
-      tr.addEventListener('click', () => {
-        $('engine').value = m.id;
-        save();
-      });
+      tr.addEventListener('click', () => onPick(m.id));
       table.append(tr);
     }
   }
-  const m = current.models.find((x) => x.id === chosen);
-  $('modelInfo').textContent = m ? `${m.name}: ${m.description}` : t('cloudHint');
+  if (!rows) {
+    const tr = document.createElement('tr');
+    tr.className = 'none';
+    cell(tr, empty || '').colSpan = columns;
+    table.append(tr);
+  }
 }
 
-// Models the chosen translation service offers (asked with the stored key): a real list to pick from,
-// plus a free text field for services that give no list or for a model that is not on it.
-const OTHER = '\u0000other';
-function modelPicker(selectId, inputId, load) {
-  const select = $(selectId);
-  const input = $(inputId);
-  select.addEventListener('change', () => {
-    if (select.value === OTHER) {
-      input.hidden = false;
-      input.focus();
-    } else {
-      input.value = select.value;
-      save();
-    }
-  });
-  return async () => {
-    const ids = await load();
-    select.textContent = '';
-    if (!ids.length) {
-      select.hidden = true;
-      input.hidden = false;
-      return;
-    }
-    for (const id of ids) select.add(new Option(id, id));
-    select.add(new Option(t('otherModel'), OTHER));
-    const known = ids.includes(input.value);
-    select.value = known ? input.value : OTHER;
-    select.hidden = false;
-    input.hidden = known;
+// where the progress of a running download is shown: the info line under the list it was started from
+let busyInfo = null;
+const downloading = (info, run) => async (id) => {
+  busyInfo = info;
+  try {
+    return await run(id);
+  } finally {
+    busyInfo = null;
+  }
+};
+
+// what the chosen cloud services offer (asked with the stored key); empty without a key or a list
+let speechIds = [];
+let llmIds = [];
+const asRows = (ids) => [['', ids.map((id) => ({ id, name: id }))]];
+
+// Speech models: on this computer what is downloaded first, then the rest by accuracy; at a service its list.
+function renderModels() {
+  const s = current.settings;
+  if (s.engine === 'cloud') {
+    modelTable($('modelList'), {
+      groups: asRows(speechIds),
+      chosen: s.cloudModel,
+      empty: t('modelsNone'),
+      onPick: (id) => {
+        $('cloudModel').value = id;
+        save();
+      },
+    });
+    $('modelInfo').textContent = t('cloudHint');
+    return;
+  }
+  const pct = (v) => (v == null ? '–' : v.toFixed(1) + ' %');
+  const row = (m) => {
+    const e = m.errorPercent || {};
+    return { ...m, cells: [m.languages.length === 1 ? m.languages[0].toUpperCase() : String(m.languages.length), m.sizeText, e.de == null && e.en == null ? '–' : `${pct(e.de)} / ${pct(e.en)}`] };
   };
+  const byError = (a, b) => ((a.errorPercent || {}).de ?? 99) - ((b.errorPercent || {}).de ?? 99) || a.name.localeCompare(b.name);
+  const rest = current.models.filter((m) => !m.installed);
+  modelTable($('modelList'), {
+    head: ['colLanguages', 'colSize', 'colErrors'],
+    groups: [
+      ['groupInstalled', current.models.filter((m) => m.installed).sort(byError).map(row)],
+      ['groupMulti', rest.filter((m) => m.languages.length > 1).sort(byError).map(row)],
+      ['groupSingle', rest.filter((m) => m.languages.length === 1).sort((a, b) => a.languages[0].localeCompare(b.languages[0]) || a.name.localeCompare(b.name)).map(row)],
+    ],
+    chosen: s.engine,
+    onPick: (id) => {
+      $('engine').value = id;
+      $('localEngine').value = id;
+      save();
+    },
+    onDownload: downloading($('modelInfo'), (id) => window.api.download(id)),
+  });
+  const m = current.models.find((x) => x.id === s.engine);
+  $('modelInfo').textContent = m ? `${m.name}: ${m.description}` : '';
 }
-// the built-in translation model: what is chosen, whether it is downloaded, and the button to get it
+
+// Translation models: the same list, for the models Papagei runs itself or for those of the chosen service.
 function renderLlm() {
-  const builtin = current.settings.translateProvider === 'builtin';
-  $('llmBox').hidden = !builtin;
-  if (!builtin) return;
-  const m = (current.llmModels || []).find((x) => x.id === current.settings.translateModel);
-  $('llmDownload').hidden = !m || m.installed;
-  $('llmState').textContent = m ? t(m.installed ? 'llmInstalled' : 'llmMissing', { name: m.name, size: m.sizeText, license: m.license }) : '';
+  const s = current.settings;
+  const builtin = s.translateProvider === 'builtin';
+  const local = current.llmModels || [];
+  const m = builtin ? local.find((x) => x.id === s.translateModel) : null;
+  const pick = (id) => {
+    $('translateModel').value = id;
+    save();
+  };
+  if (builtin) {
+    const row = (x) => ({ ...x, cells: [x.sizeText, x.license] });
+    modelTable($('llmList'), {
+      head: ['colSize', 'colLicense'],
+      groups: [
+        ['groupInstalled', local.filter((x) => x.installed).map(row)],
+        ['groupAvailable', local.filter((x) => !x.installed).map(row)],
+      ],
+      chosen: s.translateModel,
+      onPick: pick,
+      onDownload: downloading($('llmState'), (id) => window.api.llmDownload(id)),
+    });
+  } else modelTable($('llmList'), { groups: asRows(llmIds), chosen: s.translateModel, empty: t('modelsNone'), onPick: pick });
+  $('llmState').textContent = m ? `${m.name}: ${m.description}` : '';
   $('llmPage').textContent = m ? t('llmPage') : '';
   $('llmPage').onclick = (e) => {
     e.preventDefault();
     if (m) window.api.openLink(m.page);
   };
+  $('llmHint').textContent = builtin ? t('llmHint') : ['local', 'custom'].includes(s.translateProvider) ? '' : t('translateCloudHint');
 }
-$('llmDownload').addEventListener('click', async () => {
-  $('llmDownload').disabled = true;
-  try {
-    render(await window.api.llmDownload(current.settings.translateModel));
-  } finally {
-    $('llmDownload').disabled = false;
-  }
-});
-const refreshLlmModels = modelPicker('translateModelSelect', 'translateModel', () => window.api.llmModels());
-const refreshSpeechModels = modelPicker('cloudModelSelect', 'cloudModel', () => window.api.speechModels());
-const refreshModelLists = () => Promise.all([refreshLlmModels(), refreshSpeechModels()]);
+
+async function refreshModelLists() {
+  const s = current.settings;
+  [speechIds, llmIds] = await Promise.all([s.engine === 'cloud' ? window.api.speechModels() : [], s.translateProvider === 'builtin' ? [] : window.api.llmModels()]);
+  renderModels();
+  renderLlm();
+}
 
 async function save() {
   const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
@@ -194,12 +228,19 @@ async function save() {
   refreshModelLists();
 }
 
-$('cloudProvider').addEventListener('change', () => {
-  const preset = CLOUD[$('cloudProvider').value];
-  if (preset) {
-    $('cloudBaseUrl').value = preset.url;
-    $('cloudModel').value = preset.model;
+$('speechProvider').addEventListener('change', () => {
+  const provider = $('speechProvider').value;
+  if (provider === 'builtin') $('engine').value = $('localEngine').value || 'parakeet-ultra';
+  else {
+    $('engine').value = 'cloud';
+    $('cloudProvider').value = provider;
+    const preset = CLOUD[provider];
+    if (preset) {
+      $('cloudBaseUrl').value = preset.url;
+      $('cloudModel').value = preset.model;
+    }
   }
+  save();
 });
 $('translateProvider').addEventListener('change', () => {
   const preset = PROVIDERS[$('translateProvider').value];
@@ -318,7 +359,7 @@ window.api.on('ui:state', render);
 window.api.on('ui:progress', (p) => {
   const text = t('downloading', { percent: Math.round((p.done / p.total) * 100) });
   $('log').textContent = text;
-  if (!$('llmBox').hidden && !$('llmDownload').hidden) $('llmState').textContent = text;
+  if (busyInfo) busyInfo.textContent = text;
 });
 window.api.on('ui:segments', (segments) => {
   const box = $('transcript');
