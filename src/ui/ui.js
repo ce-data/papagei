@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -30,6 +30,7 @@ function render(state) {
   current = state;
   applyLanguage(state);
   $('version').textContent = state.version ? `Papagei ${state.version}` : '';
+  $('about').textContent = `Papagei ${state.version || ''} · ${t('claim')} · by ce-data`;
   for (const f of fields) $(f).value = state.settings[f];
   $('translate').checked = state.settings.translate;
   $('showCallWindow').checked = state.settings.showCallWindow;
@@ -264,6 +265,14 @@ window.api.components().then((list) => {
   componentList = list;
   renderComponents();
 });
+
+// settings are split into tabs
+function showTab(name) {
+  for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('active', b.dataset.tab === name);
+  for (const f of document.querySelectorAll('fieldset[data-tab]')) f.hidden = f.dataset.tab !== name;
+}
+for (const b of document.querySelectorAll('.tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+showTab('general');
 
 window.api.state().then((s) => {
   render(s);

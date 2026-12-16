@@ -1,4 +1,5 @@
-// Preload of the call window (the embedded browser that joins the meeting).
+// Preload of the call window: the embedded browser that joins the meeting through its web page, or our own
+// page that connects to Nextcloud Talk directly (direct/client.js).
 // It injects one function into the page's own JavaScript world before any page script runs. That function
 //   - replaces camera and microphone with a caption canvas and silence, so the bot never uses real devices,
 //   - taps every remote audio track of the call and hands it over as 16 kHz mono PCM,
@@ -10,12 +11,15 @@ const { contextBridge, ipcRenderer } = require('electron');
 const config = ipcRenderer.sendSync('call:config');
 
 const captionListeners = [];
+const commandListeners = [];
+ipcRenderer.on('call:command', (_e, cmd) => commandListeners.forEach((cb) => cb(cmd)));
 ipcRenderer.on('call:captions', (_e, state) => captionListeners.forEach((cb) => cb(state)));
 
 contextBridge.exposeInMainWorld('__papagei', {
   pcm: (key, samples) => ipcRenderer.send('call:pcm', key, samples),
   event: (ev) => ipcRenderer.send('call:event', ev),
   onCaptions: (cb) => captionListeners.push(cb),
+  onCommand: (cb) => commandListeners.push(cb),
 });
 
 // Runs in the page world. Must be self-contained: it is serialized and has no access to this file's scope.
@@ -163,6 +167,7 @@ function pageHook(cfg) {
   let passwordSent = false;
   const passwordTries = () => Number(sessionStorage.getItem('papageiPasswordTries') || 0);
   const joinTimer = setInterval(() => {
+    if (cfg.direct) return clearInterval(joinTimer); // no web page to click through
     if (pcCount > 0 || Date.now() - joinStarted > 120000) return clearInterval(joinTimer);
     try {
       // password-protected room: Nextcloud shows its password page before the room
@@ -474,7 +479,7 @@ function pageHook(cfg) {
   let lastShareClick = 0;
   let lastVideoClick = 0;
   setInterval(() => {
-    if (pcCount === 0) return;
+    if (cfg.direct || pcCount === 0) return; // the direct client switches its outputs itself
     const sharing = !!screenTrack && screenTrack.readyState === 'live';
     if (wantScreen() && !sharing && Date.now() - lastShareClick > 6000) {
       const button = document.querySelector('button:has(.monitor-share-icon):not([disabled])');
@@ -498,6 +503,35 @@ function pageHook(cfg) {
       }
     }
   }, 2000);
+
+  if (cfg.direct) {
+    // our own client: hand it the configuration and the output wishes, and show both pictures in its window
+    window.__papageiDirect = { cfg: cfg.direct, wantCamera, wantScreen };
+    document.addEventListener('DOMContentLoaded', () => document.body.append(screen.canvas, camera.canvas));
+  } else {
+    // Talk's web page: everything above depends on a handful of its buttons. Say so by name when one is
+    // missing (a Talk update changed the page), instead of silently not joining, switching or leaving.
+    const started = Date.now();
+    let joinedAt = 0;
+    const check = setInterval(() => {
+      const joined = visible(document.querySelector('button.leave-call'));
+      if (!joined) {
+        const waitingForPassword = !!document.querySelector('form input[type="password"][name="password"]');
+        if (Date.now() - started > 60000 && !waitingForPassword) {
+          clearInterval(check);
+          bridge.event({ type: 'webCheck', joined: false });
+        }
+        return;
+      }
+      joinedAt = joinedAt || Date.now();
+      if (Date.now() - joinedAt < 6000) return;
+      clearInterval(check);
+      const missing = [];
+      if (!document.querySelector('button.video-control-button')) missing.push('camera');
+      if (!document.querySelector('button:has(.monitor-share-icon), button:has(.monitor-off-icon)')) missing.push('screen share');
+      if (missing.length) bridge.event({ type: 'webCheck', joined: true, missing });
+    }, 3000);
+  }
 
   bridge.event({ type: 'log', text: 'page hook installed' });
 }

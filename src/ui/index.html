@@ -41,8 +41,13 @@
   .viewhead h2 { margin:0; font-size:17px; }
   .brand button { background:transparent; border-color:#6b4a8a; color:#fff; }
   fieldset.wide { display:block; }
+  fieldset[hidden] { display:none; }
+  .span2 { grid-column:span 2; }
+  .tabs { display:flex; gap:4px; padding:6px 18px 0; border-bottom:1px solid var(--line); margin-bottom:8px; }
+  .tabs button { border:none; border-bottom:3px solid transparent; border-radius:6px 6px 0 0; background:transparent; color:var(--muted); padding:8px 14px; }
+  .tabs button.active { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
   .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; margin-top:8px; }
-  .modelbox { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--card); }
+  .modelbox { max-height:330px; overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--card); }
   #modelList { width:100%; border-collapse:collapse; font-size:13px; }
   #modelInfo { margin:6px 0 2px; }
   #modelList th { white-space:nowrap; position:sticky; top:0; background:var(--card); text-align:left; font-weight:400; color:var(--muted); font-size:12px; padding:5px 10px; border-bottom:1px solid var(--line); }
@@ -95,8 +100,14 @@
 </section>
 <section id="settingsView" hidden>
 <div class="viewhead"><button id="back" data-i18n="back"></button><h2 data-i18n="settings"></h2></div>
+<nav class="tabs">
+  <button data-tab="general" data-i18n="tabGeneral"></button>
+  <button data-tab="speech" data-i18n="speechRecognition"></button>
+  <button data-tab="translation" data-i18n="translation"></button>
+  <button data-tab="about" data-i18n="tabAbout"></button>
+</nav>
 <div class="scroll">
-<fieldset>
+<fieldset data-tab="general">
   <legend data-i18n="appSection"></legend>
   <label><span data-i18n="appLanguage"></span>
     <select id="uiLanguage"><option value="" data-i18n="systemLanguage"></option><option value="en">English</option><option value="de">Deutsch</option><option value="fr">Français</option><option value="it">Italiano</option></select>
@@ -104,9 +115,16 @@
   <label><span data-i18n="botName"></span>
     <input id="botName" type="text" maxlength="60">
   </label>
-  <label class="check"><input id="showCallWindow" type="checkbox"> <span data-i18n="showBotWindow"></span></label>
 </fieldset>
-<fieldset class="wide">
+<fieldset data-tab="general">
+  <legend data-i18n="connection"></legend>
+  <label><span data-i18n="talkClient"></span>
+    <select id="talkClient"><option value="direct" data-i18n="clientDirect"></option><option value="web" data-i18n="clientWeb"></option></select>
+  </label>
+  <label class="check span2"><input id="showCallWindow" type="checkbox"> <span data-i18n="showBotWindow"></span></label>
+  <div class="hint" data-i18n="clientHint"></div>
+</fieldset>
+<fieldset class="wide" data-tab="speech">
   <legend data-i18n="speechRecognition"></legend>
   <input id="engine" type="hidden">
   <div class="modelbox"><table id="modelList"></table></div>
@@ -129,7 +147,7 @@
     </label>
   </div>
 </fieldset>
-<fieldset>
+<fieldset data-tab="translation">
   <legend data-i18n="translation"></legend>
   <label class="check"><input id="translate" type="checkbox"> <span data-i18n="translateTo"></span>
     <select id="targetLanguage"><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
@@ -147,7 +165,11 @@
     <select id="translateModelSelect" hidden></select><input id="translateModel" type="text">
   </label>
 </fieldset>
-<fieldset class="wide">
+<fieldset class="wide" data-tab="about">
+  <legend>Papagei</legend>
+  <div id="about"></div>
+</fieldset>
+<fieldset class="wide" data-tab="about">
   <legend data-i18n="components"></legend>
   <table id="components"></table>
   <div class="hint" data-i18n="componentsHint"></div>

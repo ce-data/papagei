@@ -9,6 +9,7 @@ const models = require('./models');
 const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
+const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 
 // The call page must be able to start audio and keep drawing captions while its window is in the background.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -21,6 +22,7 @@ process.stderr.on('error', () => {});
 
 const DEFAULTS = {
   botName: 'Papagei [Bot]', // name of the bot in the call
+  talkClient: 'direct', // direct = own Talk client (API + signalling server), web = remote-controlled Talk web page
   uiLanguage: '', // en | de | fr | it, empty = system language
   engine: 'parakeet-ultra', // a model id from the catalog, or "cloud"
   language: '', // spoken language hint, empty = automatic
@@ -237,9 +239,45 @@ function callUrl(raw) {
 let roomPassword = '';
 let roomHost = '';
 
-async function startCall(rawUrl, password = '') {
-  if (call) throw new Error(t('errorRunning'));
+let pendingPassword = null; // resolves with the password typed into the app's dialog ('' = cancelled)
+let starting = false;
+
+// Direct client, first part: enter the room through Talk's API, asking for the room password when needed.
+async function prepareDirect(ses, target) {
+  const api = new TalkApi(ses, target);
+  let password = roomPassword;
+  let asked = false;
+  for (;;) {
+    try {
+      const config = await api.joinRoom(password, settings.botName);
+      return { api, config: { ...config, botName: settings.botName, debug: !!process.env.PAPAGEI_DEBUG } };
+    } catch (e) {
+      if (e.code !== 'password') {
+        await api.leave();
+        throw e;
+      }
+      const wrong = asked || !!password;
+      log(t(wrong ? 'passwordWrong' : 'passwordNeeded'));
+      toUi('ui:passwordNeeded', { wrong });
+      asked = true;
+      password = await new Promise((resolve) => (pendingPassword = resolve));
+      if (!password) throw new TalkError('cancelled');
+    }
+  }
+}
+
+async function startCall(rawUrl, password = '', { web = false } = {}) {
+  if (call || starting) throw new Error(t('errorRunning'));
   const url = callUrl(rawUrl);
+  starting = true;
+  try {
+    await openCall(url, password, web);
+  } finally {
+    starting = false;
+  }
+}
+
+async function openCall(url, password, web) {
   roomPassword = password || process.env.PAPAGEI_ROOM_PASSWORD || '';
   roomHost = new URL(url).host;
   log(t('statusLoading', { model: settings.engine }));
@@ -257,6 +295,22 @@ async function startCall(rawUrl, password = '') {
   ses.setPermissionRequestHandler((_wc, permission, cb) => cb(['media', 'notifications', 'fullscreen'].includes(permission)));
   ses.setPermissionCheckHandler((_wc, permission) => ['media'].includes(permission));
 
+  // Nextcloud Talk: connect directly where possible, without its web page
+  let direct = null;
+  const target = !web && settings.talkClient === 'direct' ? parseCallUrl(url) : null;
+  if (target) {
+    try {
+      direct = await prepareDirect(ses, target);
+    } catch (e) {
+      if (e.code === 'unsupported') log(t('fallbackWeb', { reason: e.message }));
+      else {
+        if (engine.dispose) engine.dispose();
+        const known = { notFound: 'errorRoomNotFound', lobby: 'errorLobby', cancelled: 'statusCancelled' }[e.code];
+        throw new Error(known ? t(known) : t('errorDirect', { message: e.message }));
+      }
+    }
+  }
+
   const win = new BrowserWindow({
     width: 1200,
     height: 800,
@@ -272,7 +326,7 @@ async function startCall(rawUrl, password = '') {
       backgroundThrottling: false,
     },
   });
-  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url };
+  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url, direct };
   win.on('closed', () => stopCall());
   // the bot only listens: never play the call through this computer's speakers (the user may be in the same call)
   win.webContents.setAudioMuted(true);
@@ -298,9 +352,44 @@ async function startCall(rawUrl, password = '') {
       }, Number(step.slice(0, at)) * 1000);
     }
   }
-  await win.loadURL(url);
-  log(t('statusJoined', { host: new URL(url).host }));
+  if (direct) await win.loadFile(path.join(__dirname, 'direct', 'index.html'));
+  else {
+    await win.loadURL(url);
+    log(t('statusJoined', { host: new URL(url).host }));
+  }
   toUi('ui:state', state());
+}
+
+// Steps reported by the direct client (direct/client.js).
+function onDirect(ev) {
+  const current = call;
+  const command = (cmd) => current === call && !current.win.isDestroyed() && current.win.webContents.send('call:command', cmd);
+  if (ev.step === 'roomJoined') {
+    current.direct.api
+      .joinCall()
+      .then(() => {
+        command({ type: 'callJoined' });
+        log(t('statusJoined', { host: new URL(current.url).host }));
+      })
+      .catch((e) => {
+        log(t('errorDirect', { message: e.message }));
+        stopCall();
+      });
+  } else if (ev.step === 'names') {
+    current.direct.api.participants().then((list) => command({ type: 'participants', list }), () => {});
+  } else if (ev.step === 'ended') {
+    log(t(ev.reason === 'removed' ? 'statusRemoved' : 'statusCallOver'));
+    stopCall();
+  } else if (ev.step === 'failed') {
+    log(t('errorDirect', { message: ev.text }));
+    stopCall();
+  } else if (ev.step === 'unsupported') {
+    // found out only after connecting (no media server): go on through Talk's web page
+    log(t('fallbackWeb', { reason: ev.text }));
+    stopCall().then(() => startCall(current.url, roomPassword, { web: true }).catch((e) => log(e.message)));
+  } else if (ev.step === 'notAllowed') {
+    log(t('errorPublish'));
+  }
 }
 
 let stopping = null;
@@ -316,7 +405,12 @@ async function endCall() {
   const ending = call;
   // the last sentences are still in the recogniser: let them land in the transcript first
   const flushed = Promise.race([Promise.allSettled([...ending.streams.values()].map((s) => s.close())), new Promise((r) => setTimeout(r, 2500))]);
-  if (!ending.win.isDestroyed()) {
+  if (ending.direct) {
+    // direct client: say goodbye to the signalling server, then leave call and room through Talk's API
+    if (!ending.win.isDestroyed()) ending.win.webContents.send('call:command', { type: 'leave' });
+    await Promise.race([new Promise((r) => setTimeout(r, 300)).then(() => ending.direct.api.leave()), new Promise((r) => setTimeout(r, 6000))]);
+    if (!ending.win.isDestroyed()) ending.win.destroy();
+  } else if (!ending.win.isDestroyed()) {
     // leave the call the way a person would (Talk's hang-up button), so the others see the bot go at once
     // instead of a frozen participant that the server drops after its timeout
     try {
@@ -382,7 +476,9 @@ ipcMain.on('call:config', (e) => {
   try {
     host = new URL(e.senderFrame.url).host;
   } catch {}
-  e.returnValue = { ...callConfig(), roomPassword: host === roomHost ? roomPassword : '' };
+  // our own page gets what it needs to connect to Talk directly
+  const ours = call && call.direct && e.sender === call.win.webContents && e.senderFrame.url.startsWith('file:');
+  e.returnValue = { ...callConfig(), roomPassword: host && host === roomHost ? roomPassword : '', ...(ours ? { direct: call.direct.config } : {}) };
 });
 
 ipcMain.on('call:pcm', (e, key, samples) => {
@@ -409,6 +505,11 @@ ipcMain.on('call:event', (e, ev) => {
     toUi('ui:passwordNeeded', { wrong: !!ev.wrong });
   } else if (ev.type === 'log') {
     log(ev.text);
+  } else if (ev.type === 'webCheck') {
+    // Talk's web page does not look as expected (see call-preload.js)
+    log(ev.joined ? t('warnControls', { names: ev.missing.join(', ') }) : t('warnJoin'));
+  } else if (ev.type === 'direct' && call.direct) {
+    onDirect(ev);
   }
 });
 
@@ -470,6 +571,13 @@ ipcMain.handle('ui:start', async (_e, url) => {
   return state();
 });
 ipcMain.handle('ui:roomPassword', async (_e, password) => {
+  if (pendingPassword) {
+    // the direct client is waiting for it before it enters the room
+    const resolve = pendingPassword;
+    pendingPassword = null;
+    if (password) roomPassword = password;
+    return resolve(password || '');
+  }
   if (!call) return;
   if (!password) return stopCall(); // cancelled
   roomPassword = password;

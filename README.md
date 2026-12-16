@@ -32,6 +32,24 @@ main process (src/main.js)
 - **API key** (cloud speech, translation): stored encrypted with Windows DPAPI (`safeStorage`) in
   `%APPDATA%\papagei\settings.json`; `PAPAGEI_API_KEY` overrides it for one run.
 
+
+## How the bot joins a Nextcloud Talk call
+
+Two ways, chosen in *Settings > General > Connection*:
+
+- **Direct (default).** Papagei is its own Talk client. The main process joins room and call as a guest through
+  Talk's HTTP API (`src/talk-direct.js`); a hidden page (`src/direct/client.js`) speaks the protocol of the Talk
+  signalling server ("high-performance backend") and exchanges media with its media server through Chromium's
+  WebRTC: one connection publishes the caption picture as camera, one as screen share, and one per participant
+  receives their sound (video is not received). Nothing depends on Talk's web interface. Needs the
+  high-performance backend; without it, and for federated rooms, Papagei falls back to the web page.
+- **Through the Talk web page.** Papagei loads the normal Talk web client in a hidden browser window and operates
+  it (guest name, join, camera, screen share, leave). This depends on a handful of buttons of that page; after
+  joining Papagei checks that they exist and reports a missing one by name.
+
+In both modes `src/call-preload.js` replaces camera, microphone and screen capture of the page with the caption
+canvas and silence, and taps the sound of every incoming connection.
+
 ## Run
 
 ```bash
