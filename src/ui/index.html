@@ -115,8 +115,17 @@
     <label><span data-i18n="spokenLanguage"></span>
       <select id="language"><option value="" data-i18n="automatic"></option><option value="de" data-lang="de"></option><option value="en" data-lang="en"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="it" data-lang="it"></option></select>
     </label>
+    <label><span data-i18n="cloudProvider"></span>
+      <select id="cloudProvider"><option value="tensorx">TensorX</option><option value="openai">OpenAI</option><option value="custom" data-i18n="providerCustom"></option></select>
+    </label>
     <label><span data-i18n="apiKeyCloud"></span>
       <input id="apiKey" type="password">
+    </label>
+    <label><span data-i18n="serviceUrl"></span>
+      <input id="cloudBaseUrl" type="text">
+    </label>
+    <label><span data-i18n="cloudModel"></span>
+      <select id="cloudModelSelect" hidden></select><input id="cloudModel" type="text">
     </label>
   </div>
 </fieldset>

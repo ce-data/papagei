@@ -24,6 +24,8 @@ const DEFAULTS = {
   uiLanguage: '', // en | de | fr | it, empty = system language
   engine: 'parakeet-ultra', // a model id from the catalog, or "cloud"
   language: '', // spoken language hint, empty = automatic
+  cloudProvider: 'tensorx', // tensorx | openai | custom (any service with an OpenAI-compatible /audio/transcriptions)
+  cloudKeysEnc: {}, // one stored key per cloud speech provider
   cloudBaseUrl: 'https://api.tensorx.ai/v1',
   cloudModel: 'Systran/faster-whisper-large-v3',
   translate: false,
@@ -84,6 +86,11 @@ function loadSettings() {
     settings = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(settingsFile(), 'utf8')) };
   } catch {}
   if (settings.botName === 'Papagei') settings.botName = DEFAULTS.botName; // default of the first builds
+  if (settings.apiKeyEnc) {
+    // the first builds had one key for the (TensorX) cloud recognition
+    settings.cloudKeysEnc = { tensorx: settings.apiKeyEnc, ...settings.cloudKeysEnc };
+    settings.apiKeyEnc = '';
+  }
   // test runs: settings for this start only, e.g. PAPAGEI_SET={"translate":true,"layout":"both"}
   if (process.env.PAPAGEI_SET) {
     settings = { ...settings, ...JSON.parse(process.env.PAPAGEI_SET) };
@@ -104,9 +111,11 @@ function decrypt(enc) {
   }
 }
 
-// key of the cloud speech service
+// key of the cloud speech service; without one of its own, the key stored for translation at the same provider
 function apiKey() {
-  return process.env.PAPAGEI_API_KEY || decrypt(settings.apiKeyEnc);
+  const p = settings.cloudProvider;
+  // PAPAGEI_API_KEY is the TensorX key of test runs: only TensorX may get it
+  return (p === 'tensorx' && process.env.PAPAGEI_API_KEY) || decrypt((settings.cloudKeysEnc || {})[p]) || (p !== 'custom' && decrypt((settings.translateKeysEnc || {})[p])) || '';
 }
 
 // key of the translation service; each service only ever gets its own key, a local one gets none
@@ -118,7 +127,7 @@ function translateKey() {
 }
 
 function publicSettings() {
-  const { apiKeyEnc, translateKeysEnc, ...rest } = settings;
+  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ...rest } = settings;
   return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey() };
 }
 
@@ -407,7 +416,7 @@ ipcMain.handle('ui:state', () => state());
 ipcMain.handle('ui:save', (_e, patch) => {
   const { apiKey: key, translateKey: tKey, ...rest } = patch;
   for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('KeyEnc')) settings[k] = rest[k];
-  if (typeof key === 'string' && key) settings.apiKeyEnc = safeStorage.encryptString(key).toString('base64');
+  if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();
   if (call && !call.win.isDestroyed()) {
@@ -441,6 +450,13 @@ ipcMain.handle('ui:components', () =>
 ipcMain.handle('ui:openLink', (_e, url) => {
   // only the links of the list above, opened in the user's browser
   if (COMPONENTS.some((c) => c.url === url)) shell.openExternal(url);
+});
+ipcMain.handle('ui:speechModels', async () => {
+  try {
+    return await listModels(settings.cloudProvider, settings.cloudBaseUrl, apiKey(), 'speech');
+  } catch {
+    return [];
+  }
 });
 ipcMain.handle('ui:llmModels', async () => {
   try {

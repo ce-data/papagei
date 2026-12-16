@@ -3,6 +3,8 @@
 'use strict';
 
 const en = {
+  cloudProvider: 'Cloud service for recognition',
+  cloudModel: 'Cloud model',
   screenSound: '{name} (screen share)',
   speakerN: 'Speaker {n}',
   groupInstalled: 'Downloaded',
@@ -39,7 +41,7 @@ const en = {
   download: 'Download',
   spokenLanguage: 'Spoken language',
   automatic: 'automatic',
-  apiKeyCloud: 'API key (cloud recognition only)',
+  apiKeyCloud: 'API key of the cloud service',
   translation: 'Translation',
   translateTo: 'Translate into',
   translateVia: 'Translate with',
@@ -98,6 +100,8 @@ const en = {
 };
 
 const de = {
+  cloudProvider: 'Cloud-Dienst für die Erkennung',
+  cloudModel: 'Cloud-Modell',
   screenSound: '{name} (Bildschirmfreigabe)',
   speakerN: 'Sprecher {n}',
   groupInstalled: 'Geladen',
@@ -134,7 +138,7 @@ const de = {
   download: 'Laden',
   spokenLanguage: 'Gesprochene Sprache',
   automatic: 'automatisch',
-  apiKeyCloud: 'API-Schlüssel (nur Cloud-Erkennung)',
+  apiKeyCloud: 'API-Schlüssel des Cloud-Dienstes',
   translation: 'Übersetzung',
   translateTo: 'Übersetzen nach',
   translateVia: 'Übersetzung über',
@@ -191,6 +195,8 @@ const de = {
 };
 
 const fr = {
+  cloudProvider: 'Service cloud pour la reconnaissance',
+  cloudModel: 'Modèle cloud',
   screenSound: '{name} (partage d’écran)',
   speakerN: 'Intervenant {n}',
   groupInstalled: 'Téléchargés',
@@ -227,7 +233,7 @@ const fr = {
   download: 'Télécharger',
   spokenLanguage: 'Langue parlée',
   automatic: 'automatique',
-  apiKeyCloud: 'Clé API (reconnaissance dans le cloud uniquement)',
+  apiKeyCloud: 'Clé API du service cloud',
   translation: 'Traduction',
   translateTo: 'Traduire en',
   translateVia: 'Traduire avec',
@@ -284,6 +290,8 @@ const fr = {
 };
 
 const it = {
+  cloudProvider: 'Servizio cloud per il riconoscimento',
+  cloudModel: 'Modello cloud',
   screenSound: '{name} (schermo condiviso)',
   speakerN: 'Partecipante {n}',
   groupInstalled: 'Scaricati',
@@ -320,7 +328,7 @@ const it = {
   download: 'Scarica',
   spokenLanguage: 'Lingua parlata',
   automatic: 'automatica',
-  apiKeyCloud: 'Chiave API (solo riconoscimento nel cloud)',
+  apiKeyCloud: 'Chiave API del servizio cloud',
   translation: 'Traduzione',
   translateTo: 'Traduci in',
   translateVia: 'Traduci con',

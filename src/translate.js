@@ -102,8 +102,9 @@ function createTranslator(provider, options) {
   return provider === 'anthropic' ? new AnthropicTranslator(options) : new Translator({ ...options, openai: provider === 'openai' });
 }
 
-// Model ids a service offers, for the model picker.
-async function listModels(provider, baseUrl, apiKey) {
+// Model ids a service offers, for the model pickers. kind = 'chat' (translation) or 'speech' (recognition).
+const SPEECH = /whisper|transcribe|asr|parakeet|canary|voxtral/i;
+async function listModels(provider, baseUrl, apiKey, kind = 'chat') {
   if (provider === 'anthropic') {
     const ids = [];
     for await (const m of anthropicClient(apiKey, 6000).models.list()) ids.push(m.id);
@@ -113,6 +114,7 @@ async function listModels(provider, baseUrl, apiKey) {
   if (!res.ok) throw new Error(`model list ${res.status}`);
   const data = await res.json();
   let ids = (data.data || []).map((m) => m.id).filter(Boolean);
+  if (kind === 'speech') return ids.filter((id) => SPEECH.test(id)).sort();
   // OpenAI lists everything it serves: keep the chat models
   if (provider === 'openai') ids = ids.filter((id) => /^(gpt-|o\d|chatgpt-)/.test(id) && !/embedding|tts|whisper|transcribe|audio|realtime|image|moderation|search|instruct/.test(id));
   // no speech, voice or embedding models in a list for translation

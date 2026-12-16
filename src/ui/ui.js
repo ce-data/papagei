@@ -1,6 +1,10 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel'];
+const fields = ['uiLanguage', 'botName', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel'];
+const CLOUD = {
+  tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
+  openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
+};
 const PROVIDERS = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'deepseek/deepseek-v4.1-flash-1214' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-5-mini' },
@@ -33,6 +37,7 @@ function render(state) {
   $('apiKey').placeholder = state.settings.hasApiKey ? t('keySaved') : t('keyMissing');
   $('translateKey').placeholder = state.settings.translateProvider === 'local' ? t('keyNotNeeded') : state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
   $('translateKey').disabled = state.settings.translateProvider === 'local';
+  $('cloudBaseUrl').disabled = state.settings.cloudProvider !== 'custom';
   $('translateBaseUrl').disabled = ['tensorx', 'anthropic', 'openai'].includes(state.settings.translateProvider);
   $('start').disabled = state.running;
   $('stop').disabled = !state.running;
@@ -114,33 +119,37 @@ function renderModels() {
 // Models the chosen translation service offers (asked with the stored key): a real list to pick from,
 // plus a free text field for services that give no list or for a model that is not on it.
 const OTHER = '\u0000other';
-async function refreshLlmModels() {
-  const select = $('translateModelSelect');
-  const input = $('translateModel');
-  const ids = await window.api.llmModels();
-  select.textContent = '';
-  if (!ids.length) {
-    select.hidden = true;
-    input.hidden = false;
-    return;
-  }
-  for (const id of ids) select.add(new Option(id, id));
-  select.add(new Option(t('otherModel'), OTHER));
-  const known = ids.includes(input.value);
-  select.value = known ? input.value : OTHER;
-  select.hidden = false;
-  input.hidden = known;
+function modelPicker(selectId, inputId, load) {
+  const select = $(selectId);
+  const input = $(inputId);
+  select.addEventListener('change', () => {
+    if (select.value === OTHER) {
+      input.hidden = false;
+      input.focus();
+    } else {
+      input.value = select.value;
+      save();
+    }
+  });
+  return async () => {
+    const ids = await load();
+    select.textContent = '';
+    if (!ids.length) {
+      select.hidden = true;
+      input.hidden = false;
+      return;
+    }
+    for (const id of ids) select.add(new Option(id, id));
+    select.add(new Option(t('otherModel'), OTHER));
+    const known = ids.includes(input.value);
+    select.value = known ? input.value : OTHER;
+    select.hidden = false;
+    input.hidden = known;
+  };
 }
-$('translateModelSelect').addEventListener('change', () => {
-  const v = $('translateModelSelect').value;
-  if (v === OTHER) {
-    $('translateModel').hidden = false;
-    $('translateModel').focus();
-  } else {
-    $('translateModel').value = v;
-    save();
-  }
-});
+const refreshLlmModels = modelPicker('translateModelSelect', 'translateModel', () => window.api.llmModels());
+const refreshSpeechModels = modelPicker('cloudModelSelect', 'cloudModel', () => window.api.speechModels());
+const refreshModelLists = () => Promise.all([refreshLlmModels(), refreshSpeechModels()]);
 
 async function save() {
   const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, fontSize: Number($('fontSize').value) || 22 };
@@ -150,9 +159,16 @@ async function save() {
   $('apiKey').value = '';
   $('translateKey').value = '';
   render(await window.api.save(patch));
-  refreshLlmModels();
+  refreshModelLists();
 }
 
+$('cloudProvider').addEventListener('change', () => {
+  const preset = CLOUD[$('cloudProvider').value];
+  if (preset) {
+    $('cloudBaseUrl').value = preset.url;
+    $('cloudModel').value = preset.model;
+  }
+});
 $('translateProvider').addEventListener('change', () => {
   const preset = PROVIDERS[$('translateProvider').value];
   if (preset) {
@@ -251,5 +267,5 @@ window.api.components().then((list) => {
 
 window.api.state().then((s) => {
   render(s);
-  refreshLlmModels();
+  refreshModelLists();
 });

@@ -9,6 +9,7 @@ contextBridge.exposeInMainWorld('api', {
   stop: () => ipcRenderer.invoke('ui:stop'),
   download: (id) => ipcRenderer.invoke('ui:download', id),
   llmModels: () => ipcRenderer.invoke('ui:llmModels'),
+  speechModels: () => ipcRenderer.invoke('ui:speechModels'),
   components: () => ipcRenderer.invoke('ui:components'),
   openLink: (url) => ipcRenderer.invoke('ui:openLink', url),
   saveTranscript: () => ipcRenderer.invoke('ui:saveTranscript'),
