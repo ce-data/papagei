@@ -3,6 +3,14 @@
 'use strict';
 
 const en = {
+  chatLive: 'Live text in the chat',
+  chatLiveOff: 'off',
+  chatLiveOriginal: 'original',
+  chatLiveTranslation: 'translation',
+  chatLiveBoth: 'original and translation',
+  chatLiveIntro: 'Papagei is writing the live transcript of this call into this chat.',
+  noticeChat: 'The text is also written into the chat of this conversation.',
+  errorChatLive: 'Writing into the chat failed ({status}).',
   accountTitle: 'No Nextcloud account for {server}',
   accountText: 'Sending the file needs a Nextcloud account for this server. Sign in now, or open the chat in your browser: the transcript is copied to the clipboard as a file and you paste it there with Ctrl+V.',
   statusChatOpenedFile: 'Transcript copied as a file. Paste it into the chat in the browser with Ctrl+V.',
@@ -150,6 +158,14 @@ const en = {
 };
 
 const de = {
+  chatLive: 'Live-Text im Chat',
+  chatLiveOff: 'aus',
+  chatLiveOriginal: 'Original',
+  chatLiveTranslation: 'Übersetzung',
+  chatLiveBoth: 'Original und Übersetzung',
+  chatLiveIntro: 'Papagei schreibt das Live-Transkript dieses Gesprächs in diesen Chat.',
+  noticeChat: 'Der Text wird außerdem in den Chat dieser Unterhaltung geschrieben.',
+  errorChatLive: 'Das Schreiben in den Chat ist fehlgeschlagen ({status}).',
   accountTitle: 'Kein Nextcloud-Konto für {server}',
   accountText: 'Zum Senden der Datei wird ein Nextcloud-Konto für diesen Server gebraucht. Jetzt anmelden, oder den Chat im Browser öffnen: Das Transkript wird als Datei in die Zwischenablage kopiert und dort mit Strg+V eingefügt.',
   statusChatOpenedFile: 'Transkript als Datei kopiert. Im Browser mit Strg+V in den Chat einfügen.',
@@ -295,6 +311,14 @@ const de = {
 };
 
 const fr = {
+  chatLive: 'Texte en direct dans le chat',
+  chatLiveOff: 'désactivé',
+  chatLiveOriginal: 'original',
+  chatLiveTranslation: 'traduction',
+  chatLiveBoth: 'original et traduction',
+  chatLiveIntro: 'Papagei écrit la transcription en direct de cet appel dans ce chat.',
+  noticeChat: 'Le texte est également écrit dans le chat de cette conversation.',
+  errorChatLive: "L'écriture dans le chat a échoué ({status}).",
   accountTitle: 'Aucun compte Nextcloud pour {server}',
   accountText: "L'envoi du fichier nécessite un compte Nextcloud pour ce serveur. Connectez-vous maintenant, ou ouvrez le chat dans votre navigateur : la transcription est copiée comme fichier dans le presse-papiers et vous la collez avec Ctrl+V.",
   statusChatOpenedFile: 'Transcription copiée comme fichier. Collez-la dans le chat du navigateur avec Ctrl+V.',
@@ -440,6 +464,14 @@ const fr = {
 };
 
 const it = {
+  chatLive: 'Testo dal vivo nella chat',
+  chatLiveOff: 'disattivato',
+  chatLiveOriginal: 'originale',
+  chatLiveTranslation: 'traduzione',
+  chatLiveBoth: 'originale e traduzione',
+  chatLiveIntro: 'Papagei scrive la trascrizione dal vivo di questa chiamata in questa chat.',
+  noticeChat: 'Il testo viene scritto anche nella chat di questa conversazione.',
+  errorChatLive: 'Scrittura nella chat non riuscita ({status}).',
   accountTitle: 'Nessun account Nextcloud per {server}',
   accountText: 'Per inviare il file serve un account Nextcloud per questo server. Accedi ora, oppure apri la chat nel browser: la trascrizione viene copiata negli appunti come file e la incolli lì con Ctrl+V.',
   statusChatOpenedFile: 'Trascrizione copiata come file. Incollala nella chat del browser con Ctrl+V.',

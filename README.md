@@ -63,6 +63,10 @@ that account and shared with the room (`src/talk-chat.js`). A login is only ever
 Without an account for the server of the call, Papagei offers to sign in or to open the room in the browser
 with the transcript on the clipboard as a file (Windows; elsewhere as text), to paste it by hand.
 
+The live text can also be written into the room's chat (switch in the main window: original, translation or
+both). The bot posts under its own name as the guest it is, one message per speaker turn and at the latest every
+20 seconds, announces it in the chat when it starts, and the notice in the video says so too.
+
 ## Run
 
 ```bash
@@ -103,5 +107,4 @@ Einstellungen); speech models are licensed by their respective publishers.
 
 ## Not done yet
 
-Posting captions and the final transcript file into the room chat, bot account login flow, hidden call
-window, tray icon, installer + code signing, more models (catalog like Handy's), Teams / Google Meet.
+Tray icon, installer, Teams / Google Meet.

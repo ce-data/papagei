@@ -50,6 +50,7 @@ const DEFAULTS = {
   // one account per Nextcloud server: { server, user, passwordEnc }; a login is never sent to another server
   ncAccounts: [],
   chatFormat: 'md', // txt | md
+  chatLive: 'off', // off | original | translation | both: the bot writes what is said into the room's chat, live
   chatAuto: false, // send the transcript to the chat when the call ends
   apiKeyEnc: '',
 };
@@ -64,6 +65,7 @@ function noticeTexts(live) {
   const translated = settings.translate ? 'Translated' : '';
   const kind = live ? 'Live' : 'Silent';
   const body = [t(`notice${kind}1${translated}`), t(`notice${kind}2`)];
+  if (chatMode() !== 'off') body.push(t('noticeChat'));
   if (lang() !== 'en') body.push(i18n.translate('en', `notice${kind}Title`) + '.');
   return { noticeTitle: t(`notice${kind}Title`), noticeBody: body };
 }
@@ -200,6 +202,71 @@ function pushCaptions() {
   if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '' });
 }
 
+// ---- live transcript in the room's chat. The bot posts as the guest it is, through the call's browser session.
+// One message per speaker turn, at the latest every 20 seconds, so the chat is not flooded sentence by sentence.
+const CHAT_EVERY_MS = 20000;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function chatMode() {
+  return ['original', 'translation', 'both'].includes(settings.chatLive) ? settings.chatLive : 'off';
+}
+
+function chatPost(c, message) {
+  c.chain = c.chain.then(async () => {
+    if (c.blocked) return;
+    try {
+      const res = await c.api.ocs('POST', `v1/chat/${encodeURIComponent(c.api.token)}`, { message: message.slice(0, 30000) });
+      if (res.status === 201 || res.status === 200) return;
+      if (res.status === 403 || res.status === 404) c.blocked = true; // no chat for guests here: stop trying
+      if (!c.warned) log(t('errorChatLive', { status: res.status }));
+      c.warned = true;
+    } catch (e) {
+      if (!c.warned) log(t('errorChatLive', { status: e.message }));
+      c.warned = true;
+    }
+  });
+  return c.chain;
+}
+
+// tells the room once that the transcript is written into the chat from now on
+function chatAnnounce(c) {
+  if (c.announced || chatMode() === 'off') return;
+  c.announced = true;
+  chatPost(c, t('chatLiveIntro') + (lang() !== 'en' ? '\n' + i18n.translate('en', 'chatLiveIntro') : ''));
+}
+
+function chatQueue(seg) {
+  if (!call || chatMode() === 'off') return;
+  const c = call.chat;
+  if (c.items.length && c.items[0].key !== seg.key) chatFlush(c);
+  c.items.push(seg);
+  if (!c.timer) c.timer = setTimeout(() => chatFlush(c), CHAT_EVERY_MS);
+}
+
+// posts what has been collected for the current speaker; waits a moment for translations still on their way
+function chatFlush(c, patienceMs = 4000) {
+  clearTimeout(c.timer);
+  c.timer = null;
+  const items = c.items;
+  c.items = [];
+  const mode = chatMode();
+  if (!items.length || mode === 'off') return c.chain;
+  const speaker = speakerName(items[0].key);
+  const translating = mode !== 'original' && !!c.translating;
+  c.chain = c.chain.then(async () => {
+    const until = Date.now() + patienceMs;
+    while (translating && items.some((s) => !s.translationDone) && Date.now() < until) await sleep(200);
+  });
+  chatAnnounce(c);
+  return c.chain.then(() => {
+    const original = items.map((s) => s.text).join(' ');
+    const translated = items.map((s) => s.translation || s.text).join(' ');
+    let text = mode === 'original' || !translating ? original : translated;
+    if (mode === 'both' && translating && plain(translated) !== plain(original)) text = `${original}\n> ${translated}`;
+    return chatPost(c, `**${speaker}:** ${text}`);
+  });
+}
+
 function segmentFor(key, utterance) {
   const id = `${key}#${utterance}`;
   let seg = call.segments.find((s) => s.id === id);
@@ -227,11 +294,16 @@ function onFinal(key, utterance, text) {
       .translate(text, context)
       .then((t) => {
         seg.translation = t;
+        seg.translationDone = true;
         pushCaptions();
         if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
       })
-      .catch((e) => log(t('errorTranslation', { message: e.message })));
+      .catch((e) => {
+        seg.translationDone = true;
+        log(t('errorTranslation', { message: e.message }));
+      });
   }
+  chatQueue(seg);
 }
 
 function streamFor(key) {
@@ -364,6 +436,9 @@ async function openCall(url, password, web) {
     },
   });
   call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url, direct };
+  // chat of the room, for the live transcript: Talk's API as the guest of this browser session
+  const room = parseCallUrl(url);
+  call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator };
   win.on('closed', () => stopCall());
   // the bot only listens: never play the call through this computer's speakers (the user may be in the same call)
   win.webContents.setAudioMuted(true);
@@ -407,6 +482,7 @@ function onDirect(ev) {
       .then(() => {
         command({ type: 'callJoined' });
         log(t('statusJoined', { host: new URL(current.url).host }));
+        chatAnnounce(current.chat);
       })
       .catch((e) => {
         log(t('errorDirect', { message: e.message }));
@@ -442,6 +518,12 @@ async function endCall() {
   const ending = call;
   // the last sentences are still in the recogniser: let them land in the transcript first
   const flushed = Promise.race([Promise.allSettled([...ending.streams.values()].map((s) => s.close())), new Promise((r) => setTimeout(r, 2500))]);
+  // live transcript in the chat: the last sentences have to be posted while the bot is still in the room
+  if (ending.chat.items.length || ending.chat.announced) {
+    await flushed;
+    await Promise.race([chatFlush(ending.chat, 1500), sleep(6000)]);
+    ending.chat.blocked = true;
+  }
   if (ending.direct) {
     // direct client: say goodbye to the signalling server, then leave call and room through Talk's API
     if (!ending.win.isDestroyed()) ending.win.webContents.send('call:command', { type: 'leave' });
@@ -606,7 +688,18 @@ ipcMain.on('call:event', (e, ev) => {
 ipcMain.handle('ui:state', () => state());
 ipcMain.handle('ui:save', (_e, patch) => {
   const { apiKey: key, translateKey: tKey, ...rest } = patch;
+  const chatBefore = chatMode();
   for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && k !== 'ncAccounts') settings[k] = rest[k];
+  if (call && chatMode() !== chatBefore) {
+    // switched during the call: say so in the chat when it starts; when it stops, post what is still waiting
+    if (chatMode() === 'off') {
+      const now = settings.chatLive;
+      settings.chatLive = chatBefore;
+      chatFlush(call.chat, 1500);
+      settings.chatLive = now;
+      call.chat.announced = false;
+    } else chatAnnounce(call.chat);
+  }
   if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();

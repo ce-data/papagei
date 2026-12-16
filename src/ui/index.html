@@ -70,7 +70,8 @@
   #components { width:100%; border-collapse:collapse; font-size:13px; }
   #components td { padding:3px 10px 3px 0; vertical-align:top; }
   #components a { color:var(--accent); cursor:pointer; text-decoration:underline; }
-  .live { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; padding:4px 18px 2px; align-items:end; }
+  .live span { white-space:nowrap; }
+  .live { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) 160px; gap:8px 14px; padding:4px 18px 2px; align-items:end; }
   .live select, .live input { width:100%; }
   dialog { border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); padding:18px 20px; width:340px; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
@@ -97,6 +98,9 @@
   </label>
   <label><span data-i18n="output"></span>
     <select id="videoOutput"><option value="screen" data-i18n="outputScreen"></option><option value="camera" data-i18n="outputCamera"></option><option value="both" data-i18n="outputBoth"></option><option value="none" data-i18n="outputNone"></option></select>
+  </label>
+  <label><span data-i18n="chatLive"></span>
+    <select id="chatLive"><option value="off" data-i18n="chatLiveOff"></option><option value="original" data-i18n="chatLiveOriginal"></option><option value="translation" data-i18n="chatLiveTranslation"></option><option value="both" data-i18n="chatLiveBoth"></option></select>
   </label>
   <label><span data-i18n="fontSize"></span>
     <input id="fontSize" type="number" min="14" max="72" step="2">
