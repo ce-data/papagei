@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'ncServer', 'ncUser', 'chatFormat'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -32,7 +32,7 @@ function render(state) {
   $('version').textContent = state.version ? `Papagei ${state.version}` : '';
   $('about').textContent = `Papagei ${state.version || ''} · ${t('claim')} · by ce-data`;
   $('chatAuto').checked = state.settings.chatAuto;
-  $('ncPassword').placeholder = state.settings.hasNcPassword ? t('keySaved') : t('keyMissing');
+  renderAccounts();
   for (const f of fields) $(f).value = state.settings[f];
   $('translate').checked = state.settings.translate;
   $('showCallWindow').checked = state.settings.showCallWindow;
@@ -158,10 +158,8 @@ async function save() {
   const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
   for (const f of fields) patch[f] = $(f).value;
   if ($('apiKey').value) patch.apiKey = $('apiKey').value;
-  if ($('ncPassword').value) patch.ncPassword = $('ncPassword').value;
   if ($('translateKey').value) patch.translateKey = $('translateKey').value;
   $('apiKey').value = '';
-  $('ncPassword').value = '';
   $('translateKey').value = '';
   render(await window.api.save(patch));
   refreshModelLists();
@@ -181,7 +179,7 @@ $('translateProvider').addEventListener('change', () => {
     $('translateModel').value = preset.model;
   }
 });
-for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey', 'chatAuto', 'ncPassword']) $(id).addEventListener('change', save);
+for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey', 'chatAuto']) $(id).addEventListener('change', save);
 
 $('start').addEventListener('click', async () => {
   try {
@@ -195,13 +193,77 @@ $('start').addEventListener('click', async () => {
 });
 $('stop').addEventListener('click', async () => render(await window.api.stop()));
 $('save').addEventListener('click', () => window.api.saveTranscript());
+$('copy').addEventListener('click', () => window.api.copyTranscript());
+// the stored Nextcloud accounts, one per server
+function renderAccounts() {
+  const box = $('ncAccounts');
+  box.textContent = '';
+  const list = current.settings.ncAccounts || [];
+  if (!list.length) box.textContent = t('ncNoAccounts');
+  for (const a of list) {
+    const row = document.createElement('div');
+    row.className = 'account';
+    const name = document.createElement('span');
+    name.textContent = `${a.host} · ${a.user}`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = t('ncRemove');
+    remove.addEventListener('click', async () => render(await window.api.ncAccountRemove(a.host)));
+    row.append(name, remove);
+    box.append(row);
+  }
+}
+$('ncAdd').addEventListener('click', async () => {
+  const res = await window.api.ncAccountAdd({ address: $('ncServer').value, user: $('ncUser').value, password: $('ncPassword').value });
+  if (res.state) {
+    for (const id of ['ncServer', 'ncUser', 'ncPassword']) $(id).value = '';
+    render(res.state);
+  }
+  $('ncLoginState').textContent = res.message;
+});
+// sign-in with Nextcloud: the browser opens, we wait for the confirmation there
+let signingIn = false;
+$('ncLogin').addEventListener('click', async () => {
+  if (signingIn) return window.api.ncLoginCancel();
+  signingIn = true;
+  $('ncLogin').textContent = t('ncLoginCancel');
+  $('ncLoginState').textContent = t('ncLoginWaiting');
+  const res = await window.api.ncLogin($('ncServer').value || $('url').value);
+  signingIn = false;
+  if (res.state) {
+    $('ncServer').value = '';
+    render(res.state);
+  }
+  $('ncLogin').textContent = t('ncLogin');
+  $('ncLoginState').textContent = res.message;
+});
 $('send').addEventListener('click', async () => {
   $('send').disabled = true;
   try {
-    await window.api.sendTranscript();
+    const res = await window.api.sendTranscript();
+    if (res.needAccount) {
+      accountServer = res.server;
+      $('accountTitle').textContent = t('accountTitle', { server: res.host });
+      $('accountDialog').showModal();
+    }
   } finally {
     $('send').disabled = false;
   }
+});
+// no Nextcloud account for the server of this call: sign in now, or paste by hand in the browser
+let accountServer = '';
+$('accountCancel').addEventListener('click', () => $('accountDialog').close());
+$('accountBrowser').addEventListener('click', () => {
+  $('accountDialog').close();
+  window.api.openChat();
+});
+$('accountSignIn').addEventListener('click', async () => {
+  $('accountDialog').close();
+  $('log').textContent = t('ncLoginWaiting');
+  const res = await window.api.ncLogin(accountServer);
+  if (res.state) render(res.state);
+  $('log').textContent = res.message;
+  if (res.ok) await window.api.sendTranscript();
 });
 // the room is password-protected: ask, hand the answer to the bot (empty = cancel, the bot leaves)
 window.api.on('ui:passwordNeeded', ({ wrong }) => {

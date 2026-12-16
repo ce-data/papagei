@@ -63,4 +63,40 @@ async function uploadToChat({ base, token, user, password, name, content }) {
   return filePath;
 }
 
-module.exports = { uploadToChat, ChatError };
+// Nextcloud's login flow (v2): the user confirms the sign-in in their own browser, Nextcloud then hands out an
+// app password for this program. Nobody has to create or type one.
+// start() returns the address to open; wait() resolves with { server, user, password } or null when cancelled.
+async function startLogin(server) {
+  const base = new URL(server);
+  if (base.protocol !== 'https:') throw new Error('https required');
+  const root = base.origin + base.pathname.replace(/\/+$/, '');
+  const res = await fetch(root + '/index.php/login/v2', { method: 'POST', headers: { 'User-Agent': 'Papagei', Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(15000) });
+  if (res.status !== 200) throw new Error(`no Nextcloud sign-in at this address (${res.status})`);
+  const data = await res.json();
+  const login = new URL(data.login);
+  const endpoint = new URL(data.poll.endpoint);
+  // both addresses come from the server's answer: they must stay on that server
+  if (login.protocol !== 'https:' || endpoint.protocol !== 'https:' || login.host !== base.host || endpoint.host !== base.host) throw new Error('unexpected sign-in address');
+  let cancelled = false;
+  const wait = async () => {
+    const until = Date.now() + 15 * 60 * 1000;
+    while (!cancelled && Date.now() < until) {
+      await new Promise((r) => setTimeout(r, 2000));
+      if (cancelled) break;
+      let poll;
+      try {
+        poll = await fetch(endpoint, { method: 'POST', headers: { 'User-Agent': 'Papagei', 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: 'token=' + encodeURIComponent(data.poll.token), redirect: 'error', signal: AbortSignal.timeout(15000) });
+      } catch {
+        continue; // a network hiccup: keep waiting
+      }
+      if (poll.status !== 200) continue; // 404 = not confirmed yet
+      const done = await poll.json();
+      if (!done.loginName || !done.appPassword || new URL(done.server).host !== base.host) throw new Error('unexpected answer of the sign-in');
+      return { server: String(done.server).replace(/\/+$/, ''), user: done.loginName, password: done.appPassword };
+    }
+    return null;
+  };
+  return { url: login.href, wait, cancel: () => (cancelled = true) };
+}
+
+module.exports = { uploadToChat, startLogin, ChatError };

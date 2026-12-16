@@ -52,11 +52,16 @@ canvas and silence, and taps the sound of every incoming connection.
 
 ## Transcript
 
-The transcript can be saved as text (`.txt`) or Markdown (`.md`), and sent as a file into the chat of the Talk
-room, by button or automatically when the call ends. Talk has no file upload for guests, so sending needs a
-Nextcloud account (user name and app password, *Settings > General*) that is a member of the conversation: the
-file is uploaded to the Talk folder of that account and shared with the room (`src/talk-chat.js`). The login is
-only ever sent to the server it was entered for.
+The transcript can be saved as text (`.txt`) or Markdown (`.md`), copied to the clipboard as Markdown, and sent
+as a file into the chat of the Talk room, by button or automatically when the call ends. A translation that
+says the same as the original is left out.
+
+Talk has no file upload for guests, so sending a file needs a Nextcloud account that is a member of the
+conversation (*Settings > General*): one account per Nextcloud server, added through Nextcloud's sign-in in the
+browser (login flow v2, which issues an app password) or by hand. The file is uploaded to the Talk folder of
+that account and shared with the room (`src/talk-chat.js`). A login is only ever sent to its own server.
+Without an account for the server of the call, Papagei offers to sign in or to open the room in the browser
+with the transcript on the clipboard, to paste it by hand.
 
 ## Run
 

@@ -14,6 +14,12 @@ contextBridge.exposeInMainWorld('api', {
   openLink: (url) => ipcRenderer.invoke('ui:openLink', url),
   saveTranscript: () => ipcRenderer.invoke('ui:saveTranscript'),
   sendTranscript: () => ipcRenderer.invoke('ui:sendTranscript'),
+  openChat: () => ipcRenderer.invoke('ui:openChat'),
+  copyTranscript: () => ipcRenderer.invoke('ui:copyTranscript'),
+  ncLogin: (address) => ipcRenderer.invoke('ui:ncLogin', address),
+  ncAccountAdd: (account) => ipcRenderer.invoke('ui:ncAccountAdd', account),
+  ncAccountRemove: (host) => ipcRenderer.invoke('ui:ncAccountRemove', host),
+  ncLoginCancel: () => ipcRenderer.invoke('ui:ncLoginCancel'),
   on: (channel, cb) => {
     if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
   },

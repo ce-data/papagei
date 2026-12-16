@@ -2,7 +2,7 @@
 // meeting) and the pipeline audio -> speech-to-text -> translation -> captions.
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, safeStorage, session, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, safeStorage, session, shell, Menu, clipboard } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const models = require('./models');
@@ -10,7 +10,7 @@ const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
-const { uploadToChat } = require('./talk-chat');
+const { uploadToChat, startLogin } = require('./talk-chat');
 
 // The call page must be able to start audio and keep drawing captions while its window is in the background.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -46,9 +46,8 @@ const DEFAULTS = {
   noticeSeconds: 12,
   showCallWindow: false, // the embedded meeting page; only worth showing to see what the bot does
   // transcript into the Talk chat: needs a Nextcloud account that is a member of the conversation
-  ncServer: '', // address of the Nextcloud the account belongs to; the login is never sent anywhere else
-  ncUser: '',
-  ncPasswordEnc: '', // app password
+  // one account per Nextcloud server: { server, user, passwordEnc }; a login is never sent to another server
+  ncAccounts: [],
   chatFormat: 'md', // txt | md
   chatAuto: false, // send the transcript to the chat when the call ends
   apiKeyEnc: '',
@@ -100,6 +99,16 @@ function loadSettings() {
     settings.cloudKeysEnc = { tensorx: settings.apiKeyEnc, ...settings.cloudKeysEnc };
     settings.apiKeyEnc = '';
   }
+  if (settings.ncServer && settings.ncUser && !settings.ncAccounts.length) {
+    // build 0.2.1 knew one account only
+    try {
+      const server = new URL(/^https?:\/\//i.test(settings.ncServer) ? settings.ncServer : 'https://' + settings.ncServer);
+      settings.ncAccounts = [{ server: server.origin + server.pathname.replace(/\/+$/, ''), user: settings.ncUser, passwordEnc: settings.ncPasswordEnc || '' }];
+    } catch {}
+  }
+  delete settings.ncServer;
+  delete settings.ncUser;
+  delete settings.ncPasswordEnc;
   // test runs: settings for this start only, e.g. PAPAGEI_SET={"translate":true,"layout":"both"}
   if (process.env.PAPAGEI_SET) {
     settings = { ...settings, ...JSON.parse(process.env.PAPAGEI_SET) };
@@ -135,13 +144,29 @@ function translateKey() {
   return process.env.PAPAGEI_TRANSLATE_KEY || (p === 'tensorx' && process.env.PAPAGEI_API_KEY) || decrypt((settings.translateKeysEnc || {})[p]);
 }
 
-function ncPassword() {
-  return process.env.PAPAGEI_NC_PASSWORD || decrypt(settings.ncPasswordEnc);
+const hostOf = (address) => {
+  try {
+    return new URL(address).host;
+  } catch {
+    return '';
+  }
+};
+
+// the Nextcloud account stored for a server, with its app password
+function ncAccount(host) {
+  const found = (settings.ncAccounts || []).find((a) => hostOf(a.server) === host);
+  return found ? { ...found, password: decrypt(found.passwordEnc) || process.env.PAPAGEI_NC_PASSWORD || '' } : null;
+}
+
+function setNcAccount(server, user, password) {
+  const host = hostOf(server);
+  settings.ncAccounts = [...(settings.ncAccounts || []).filter((a) => hostOf(a.server) !== host), { server, user, passwordEnc: safeStorage.encryptString(password).toString('base64') }];
+  saveSettings();
 }
 
 function publicSettings() {
-  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ncPasswordEnc, ...rest } = settings;
-  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey(), hasNcPassword: !!ncPassword() };
+  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ncAccounts, ...rest } = settings;
+  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey(), ncAccounts: (ncAccounts || []).map((a) => ({ host: hostOf(a.server), user: a.user })) };
 }
 
 function toUi(channel, payload) {
@@ -468,8 +493,12 @@ function currentSegments() {
   return (call ? call.segments.map((s) => ({ ...s, speaker: speakerName(s.key) })) : lastSegments).filter((s) => s.final);
 }
 
+// A translation that says the same as the original (the sentence already was in the target language) is noise.
+const plain = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const realTranslation = (s) => (s.translation && plain(s.translation) !== plain(s.text) ? s.translation : '');
+
 function transcriptText(segments) {
-  return segments.map((s) => `[${clock(s.time)}] ${s.speaker}: ${s.text}` + (s.translation ? `\n           => ${s.translation}` : '')).join('\n') + '\n';
+  return segments.map((s) => `[${clock(s.time)}] ${s.speaker}: ${s.text}` + (realTranslation(s) ? `\n           => ${realTranslation(s)}` : '')).join('\n') + '\n';
 }
 
 // Markdown: the speaker as a heading line once per turn, the translation as a quote under its sentence
@@ -482,7 +511,7 @@ function transcriptMarkdown(segments) {
       out.push('', `**${speaker}** · ${clock(s.time)}`);
     }
     out.push('', s.text);
-    if (s.translation && s.translation.trim() !== s.text.trim()) out.push('', `> ${s.translation}`);
+    if (realTranslation(s)) out.push('', `> ${realTranslation(s)}`);
   }
   return out.join('\n') + '\n';
 }
@@ -493,22 +522,16 @@ const transcriptAs = (format, segments) => (format === 'md' ? transcriptMarkdown
 async function sendTranscript() {
   const segments = currentSegments();
   if (!segments.length) throw new Error(t('errorNoTranscript'));
-  const password = ncPassword();
-  if (!settings.ncServer || !settings.ncUser || !password) throw new Error(t('errorChatAccount'));
   const target = parseCallUrl(call ? call.url : lastUrl);
-  let server;
-  try {
-    server = new URL(/^https?:\/\//i.test(settings.ncServer) ? settings.ncServer : 'https://' + settings.ncServer);
-  } catch {
-    throw new Error(t('errorChatAccount'));
-  }
-  // the login goes only to the server it was entered for, and only encrypted
-  if (!target || target.host !== server.host || !target.base.startsWith('https://')) throw new Error(t('errorChatServer', { server: server.host }));
+  if (!target) throw new Error(t('errorNoTranscript'));
+  // the login goes only to the server it was stored for, and only encrypted
+  const account = ncAccount(target.host);
+  if (!account || !account.password || !target.base.startsWith('https://')) throw new Error(t('errorChatAccount', { server: target.host }));
   const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
   const { date, time } = stamp();
   const name = `${t('transcriptFile')} ${date} ${time}.${format}`;
   try {
-    await uploadToChat({ base: target.base, token: target.token, user: settings.ncUser, password, name, content: transcriptAs(format, segments) });
+    await uploadToChat({ base: target.base, token: target.token, user: account.user, password: account.password, name, content: transcriptAs(format, segments) });
   } catch (e) {
     if (e.code === 'login') throw new Error(t('errorChatLogin'));
     if (e.code === 'share') throw new Error(t('errorChatShare'));
@@ -581,9 +604,8 @@ ipcMain.on('call:event', (e, ev) => {
 
 ipcMain.handle('ui:state', () => state());
 ipcMain.handle('ui:save', (_e, patch) => {
-  const { apiKey: key, translateKey: tKey, ncPassword: ncKey, ...rest } = patch;
-  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc')) settings[k] = rest[k];
-  if (typeof ncKey === 'string' && ncKey) settings.ncPasswordEnc = safeStorage.encryptString(ncKey).toString('base64');
+  const { apiKey: key, translateKey: tKey, ...rest } = patch;
+  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && k !== 'ncAccounts') settings[k] = rest[k];
   if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();
@@ -675,13 +697,91 @@ ipcMain.handle('ui:saveTranscript', async () => {
   fs.writeFileSync(res.filePath, transcriptAs(/\.md$/i.test(res.filePath) ? 'md' : 'txt', currentSegments()), 'utf8');
   return true;
 });
-ipcMain.handle('ui:sendTranscript', async () => {
-  try {
-    return await sendTranscript();
-  } catch (e) {
-    log(e.message);
+ipcMain.handle('ui:copyTranscript', () => {
+  const segments = currentSegments();
+  if (!segments.length) {
+    log(t('errorNoTranscript'));
     return false;
   }
+  clipboard.writeText(transcriptMarkdown(segments));
+  log(t('statusCopied'));
+  return true;
+});
+
+// Sign-in with Nextcloud: opens the confirmation page in the user's browser and waits for the app password.
+let ncLogin = null;
+ipcMain.handle('ui:ncLogin', async (_e, address) => {
+  if (ncLogin) ncLogin.cancel();
+  ncLogin = null;
+  const raw = String(address || '').trim();
+  if (!raw) return { ok: false, message: t('ncLoginNeedServer') };
+  let flow;
+  try {
+    const target = parseCallUrl(raw); // a call link is fine too: its server is what we need
+    flow = await startLogin(target ? target.base : /^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch (e) {
+    return { ok: false, message: t('ncLoginFailed', { message: e.message || String(e) }) };
+  }
+  ncLogin = flow;
+  shell.openExternal(flow.url);
+  try {
+    const got = await flow.wait();
+    if (ncLogin === flow) ncLogin = null;
+    if (!got) return { ok: false, message: '' };
+    setNcAccount(got.server, got.user, got.password);
+    return { ok: true, message: t('ncLoginDone', { user: got.user }), state: state() };
+  } catch (e) {
+    if (ncLogin === flow) ncLogin = null;
+    return { ok: false, message: t('ncLoginFailed', { message: e.message || String(e) }) };
+  }
+});
+// an account typed in by hand (user name + app password)
+ipcMain.handle('ui:ncAccountAdd', (_e, { address, user, password }) => {
+  const raw = String(address || '').trim();
+  const target = parseCallUrl(raw);
+  let server;
+  try {
+    server = new URL(target ? target.base : /^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+  } catch {
+    return { ok: false, message: t('ncLoginNeedServer') };
+  }
+  if (!raw || server.protocol !== 'https:' || !user || !password) return { ok: false, message: t('ncLoginNeedServer') };
+  setNcAccount(server.origin + server.pathname.replace(/\/+$/, ''), String(user).trim(), password);
+  return { ok: true, message: t('ncLoginDone', { user: String(user).trim() }), state: state() };
+});
+ipcMain.handle('ui:ncAccountRemove', (_e, host) => {
+  settings.ncAccounts = (settings.ncAccounts || []).filter((a) => hostOf(a.server) !== host);
+  saveSettings();
+  return state();
+});
+ipcMain.handle('ui:ncLoginCancel', () => {
+  if (ncLogin) ncLogin.cancel();
+  ncLogin = null;
+});
+ipcMain.handle('ui:sendTranscript', async () => {
+  // no account for the server of this call: the window asks what to do (sign in, or paste by hand in the browser)
+  const target = parseCallUrl(call ? call.url : lastUrl);
+  if (target && currentSegments().length && !(ncAccount(target.host) || {}).password) return { needAccount: true, host: target.host, server: target.base };
+  try {
+    return { ok: await sendTranscript() };
+  } catch (e) {
+    log(e.message);
+    return { ok: false };
+  }
+});
+// The way without an account: transcript to the clipboard, the room in the user's own browser (where they are
+// usually signed in), paste with Ctrl+V.
+ipcMain.handle('ui:openChat', () => {
+  const target = parseCallUrl(call ? call.url : lastUrl);
+  const segments = currentSegments();
+  if (!target || !segments.length) {
+    log(t('errorNoTranscript'));
+    return false;
+  }
+  clipboard.writeText(transcriptMarkdown(segments));
+  shell.openExternal(`${target.base}/call/${encodeURIComponent(target.token)}`);
+  log(t('statusChatOpened'));
+  return true;
 });
 
 // ------------------------------------------------------------------ start

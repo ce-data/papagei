@@ -43,6 +43,13 @@
   fieldset.wide { display:block; }
   fieldset[hidden] { display:none; }
   .span2 { grid-column:span 2; }
+  #accountDialog { width:480px; max-width:92vw; }
+  #accountDialog button { white-space:nowrap; }
+  .span2 button { align-self:flex-start; }
+  .accounts { grid-column:1 / -1; color:var(--muted); font-size:13px; }
+  .account { display:flex; align-items:center; gap:12px; padding:3px 0; color:var(--text); }
+  .account span { min-width:300px; }
+  .account button { padding:2px 10px; font-size:12px; }
   .tabs { display:flex; gap:4px; padding:6px 18px 0; border-bottom:1px solid var(--line); margin-bottom:8px; }
   .tabs button { border:none; border-bottom:3px solid transparent; border-radius:6px 6px 0 0; background:transparent; color:var(--muted); padding:8px 14px; }
   .tabs button.active { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
@@ -96,7 +103,7 @@
   </label>
 </div>
 <div id="transcript"></div>
-<footer><span id="log"></span><span id="version"></span><button id="send" data-i18n="sendToChat"></button><button id="save" data-i18n="saveTranscript"></button></footer>
+<footer><span id="log"></span><span id="version"></span><button id="copy" data-i18n="copyTranscript"></button><button id="send" data-i18n="sendToChat"></button><button id="save" data-i18n="saveTranscript"></button></footer>
 </section>
 <section id="settingsView" hidden>
 <div class="viewhead"><button id="back" data-i18n="back"></button><h2 data-i18n="settings"></h2></div>
@@ -126,15 +133,23 @@
 </fieldset>
 <fieldset data-tab="general">
   <legend data-i18n="chatSection"></legend>
+  <div id="ncAccounts" class="accounts"></div>
   <label><span data-i18n="ncServer"></span>
     <input id="ncServer" type="text" placeholder="https://cloud.example.com">
   </label>
-  <label><span data-i18n="ncUser"></span>
-    <input id="ncUser" type="text" autocomplete="off">
+  <label class="span2"><span>&nbsp;</span>
+    <button id="ncLogin" type="button" data-i18n="ncLogin"></button>
   </label>
-  <label><span data-i18n="ncPassword"></span>
-    <input id="ncPassword" type="password" autocomplete="new-password">
+  <label><span data-i18n="ncManual"></span>
+    <input id="ncUser" type="text" autocomplete="off" data-i18n-placeholder="ncUser">
   </label>
+  <label><span>&nbsp;</span>
+    <input id="ncPassword" type="password" autocomplete="new-password" data-i18n-placeholder="ncPassword">
+  </label>
+  <label><span>&nbsp;</span>
+    <button id="ncAdd" type="button" data-i18n="ncAdd"></button>
+  </label>
+  <div id="ncLoginState" class="hint"></div>
   <label><span data-i18n="chatFormat"></span>
     <select id="chatFormat"><option value="md">Markdown (.md)</option><option value="txt">Text (.txt)</option></select>
   </label>
@@ -200,6 +215,13 @@
     <p id="passwordHint"></p>
     <input id="roomPassword" type="password" autocomplete="off">
     <div class="buttons"><button type="button" id="passwordCancel" data-i18n="cancel"></button><button value="ok" class="primary" data-i18n="join"></button></div>
+  </form>
+</dialog>
+<dialog id="accountDialog">
+  <form method="dialog">
+    <h3 id="accountTitle"></h3>
+    <p data-i18n="accountText"></p>
+    <div class="buttons"><button type="button" id="accountCancel" data-i18n="cancel"></button><button type="button" id="accountBrowser" data-i18n="accountBrowser"></button><button type="button" id="accountSignIn" class="primary" data-i18n="accountSignIn"></button></div>
   </form>
 </dialog>
 <script src="ui.js"></script>
