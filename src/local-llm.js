@@ -1,0 +1,232 @@
+// Translation on this computer, without any service: a small language model run by llama.cpp's server
+// (https://github.com/ggml-org/llama.cpp, MIT). Neither is part of the program; both are downloaded on demand
+// from their official places and checked against a pinned checksum: the server from llama.cpp's GitHub release,
+// the model from Hugging Face. The server listens on 127.0.0.1 only, on a free port, behind a random key.
+'use strict';
+const { spawn, execFile } = require('child_process');
+const crypto = require('crypto');
+const fs = require('fs');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { downloadFile } = require('./models');
+const { Translator, LANGUAGE_NAMES } = require('./translate');
+
+// llama.cpp release b13385 (2026-12-16), Windows x64. "vulkan" uses a graphics card when there is one.
+const RUNTIME = {
+  version: 'b13385',
+  base: 'https://github.com/ggml-org/llama.cpp/releases/download/b13385/',
+  builds: {
+    vulkan: { name: 'llama-b13385-bin-win-vulkan-x64.zip', size: 30794111, sha256: 'ac22c05456292832788abea7e6f904e540d4dd3051be223dee4287c86ba3916e' },
+    cpu: { name: 'llama-b13385-bin-win-cpu-x64.zip', size: 27542803, sha256: '151375d72b371fdc4b8eb3c888eae307a38db0a0e37b75c33dfb552edd80ff59' },
+  },
+};
+
+// Translation models, each with the prompt it was trained on ('chat' = a general model, Papagei's own prompt).
+// Measured 2026-12-16 on German <-> English call sentences (graphics card / 8 processor threads, per sentence):
+// Hy-MT3 1.8B 80 ms / 0.8 s, Hy-MT3 7B 135 ms / 2.2 s (best wording), TranslateGemma 4B 100 ms / 1.3 s.
+const LLM_MODELS = [
+  {
+    id: 'hy-mt3-1.8b',
+    name: 'Hy-MT3 1.8B',
+    sizeText: '1.3 GB',
+    license: 'Apache-2.0',
+    page: 'https://huggingface.co/tencent/Hy-MT3-1.8B',
+    prompt: 'hy-mt',
+    file: { name: 'Hy-MT3-1.8B-Q4_K_M.gguf', size: 1348432160, sha256: 'bae6e591103654ff43ef0de7d1492f6e6df1f955505f6bb2cc52e86fc399a942', url: 'https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf' },
+  },
+  {
+    id: 'hy-mt3-7b',
+    name: 'Hy-MT3 7B',
+    sizeText: '5.1 GB',
+    license: 'Apache-2.0',
+    page: 'https://huggingface.co/tencent/Hy-MT3-7B',
+    prompt: 'hy-mt',
+    file: { name: 'Hy-MT3-7B-Q4_K_M.gguf', size: 5145531232, sha256: 'e08a5098918c6615e1a84fbe714637237bfdc832e17761bdde4bb65878eb17c9', url: 'https://huggingface.co/tencent/Hy-MT3-7B-GGUF/resolve/main/Hy-MT3-7B-Q4_K_M.gguf' },
+  },
+  {
+    id: 'translategemma-4b',
+    name: 'TranslateGemma 4B',
+    sizeText: '2.5 GB',
+    license: 'Gemma Terms of Use',
+    page: 'https://huggingface.co/google/translategemma-4b-it',
+    prompt: 'gemma-translate',
+    file: { name: 'translategemma-4b-it.Q4_K_M.gguf', size: 2489909760, sha256: '81200d03e843d2ec1ece6eeafe7d13cb6e5211e1fcd336ade55790b683a08330', url: 'https://huggingface.co/mradermacher/translategemma-4b-it-GGUF/resolve/main/translategemma-4b-it.Q4_K_M.gguf' },
+  },
+];
+
+const byId = (id) => LLM_MODELS.find((m) => m.id === id);
+const modelPath = (root, def) => path.join(root, 'llm', def.file.name);
+const runtimeDir = (root, kind) => path.join(root, 'llama.cpp', `${RUNTIME.version}-${kind}`);
+const serverExe = (root, kind) => path.join(runtimeDir(root, kind), 'llama-server.exe');
+const supported = () => process.platform === 'win32' && process.arch === 'x64';
+
+function isInstalled(root, def) {
+  try {
+    return fs.statSync(modelPath(root, def)).size === def.file.size;
+  } catch {
+    return false;
+  }
+}
+
+function list(root) {
+  return LLM_MODELS.map((m) => ({ id: m.id, name: m.name, sizeText: m.sizeText, license: m.license, page: m.page, installed: isInstalled(root, m) }));
+}
+
+// Downloads and unpacks one build of the server, unless it is there already.
+async function installRuntime(root, kind, onBytes = () => {}) {
+  if (fs.existsSync(serverExe(root, kind))) return;
+  const build = RUNTIME.builds[kind];
+  const dir = runtimeDir(root, kind);
+  const zip = dir + '.zip';
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  await downloadFile(RUNTIME.base + build.name, zip, build, onBytes);
+  const tmp = dir + '.unpack';
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  // Windows ships a tar that reads zip files
+  await new Promise((resolve, reject) => execFile(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe'), ['-xf', zip, '-C', tmp], { windowsHide: true }, (err) => (err ? reject(err) : resolve())));
+  if (!fs.existsSync(path.join(tmp, 'llama-server.exe'))) throw new Error('llama-server.exe is missing in the downloaded archive');
+  fs.renameSync(tmp, dir);
+  fs.rmSync(zip, { force: true });
+}
+
+// Model plus server. onProgress(done, total) counts the bytes of everything that still has to be loaded.
+async function download(root, id, onProgress = () => {}) {
+  if (!supported()) throw new Error('the built-in translation runs on Windows x64 only for now');
+  const def = byId(id);
+  if (!def) throw new Error(`unknown translation model ${id}`);
+  const needModel = !isInstalled(root, def);
+  const needRuntime = !fs.existsSync(serverExe(root, 'vulkan'));
+  const total = (needModel ? def.file.size : 0) + (needRuntime ? RUNTIME.builds.vulkan.size : 0);
+  let done = 0;
+  const count = (n) => onProgress((done += n), total);
+  if (needRuntime) await installRuntime(root, 'vulkan', count);
+  if (needModel) {
+    fs.mkdirSync(path.dirname(modelPath(root, def)), { recursive: true });
+    await downloadFile(def.file.url, modelPath(root, def), def.file, count);
+  }
+}
+
+const freePort = () =>
+  new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once('error', reject);
+    s.listen(0, '127.0.0.1', () => {
+      const { port } = s.address();
+      s.close(() => resolve(port));
+    });
+  });
+
+// One server process with one model loaded.
+class LlmServer {
+  constructor(child, port, key, def, kind) {
+    Object.assign(this, { child, port, key, def, kind });
+    this.baseUrl = `http://127.0.0.1:${port}`;
+  }
+
+  stop() {
+    try {
+      this.child.kill();
+    } catch {}
+  }
+
+  translator(target, sourceLanguage) {
+    if (this.def.prompt === 'gemma-translate') return new GemmaTranslator(this, target, sourceLanguage);
+    if (this.def.prompt === 'hy-mt') return new HyMtTranslator(this, target);
+    return new Translator({ baseUrl: this.baseUrl + '/v1', apiKey: this.key, model: this.def.id, target, timeoutMs: 30000 });
+  }
+}
+
+async function launch(root, def, kind) {
+  const port = await freePort();
+  const key = crypto.randomBytes(24).toString('hex');
+  // speech recognition needs the processor too: leave it half of the cores
+  const threads = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)));
+  const args = ['-m', modelPath(root, def), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '-c', '4096', '--parallel', '1', '--no-webui', '-t', String(threads), '-ngl', kind === 'vulkan' ? '99' : '0'];
+  const child = spawn(serverExe(root, kind), args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  let tail = '';
+  child.stderr.on('data', (d) => (tail = (tail + d).slice(-2000)));
+  let exited = false;
+  child.once('exit', () => (exited = true));
+  child.once('error', () => (exited = true));
+  const until = Date.now() + 180000;
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 300));
+    if (exited) throw new Error(`llama-server (${kind}) stopped while loading: ${tail.trim().split('\n').slice(-2).join(' ')}`);
+    const ok = await fetch(`http://127.0.0.1:${port}/health`).then((r) => r.ok, () => false);
+    if (ok) return new LlmServer(child, port, key, def, kind);
+    if (Date.now() > until) {
+      child.kill();
+      throw new Error('the translation model took too long to load');
+    }
+  }
+}
+
+// Starts the server with the model: with the graphics card where that works, on the processor otherwise.
+async function start(root, id) {
+  const def = byId(id);
+  if (!def || !isInstalled(root, def)) throw Object.assign(new Error(`translation model ${id} is not downloaded`), { code: 'missing' });
+  await installRuntime(root, 'vulkan');
+  try {
+    return await launch(root, def, 'vulkan');
+  } catch {
+    await installRuntime(root, 'cpu');
+    return launch(root, def, 'cpu');
+  }
+}
+
+// TranslateGemma knows exactly one prompt. It names the source language; without a known one a neutral word
+// in its place works as well (tested), so mixed-language calls need no language detection.
+class GemmaTranslator {
+  constructor(server, target, sourceLanguage) {
+    this.server = server;
+    this.target = [target, LANGUAGE_NAMES[target] || target];
+    this.source = sourceLanguage && LANGUAGE_NAMES[sourceLanguage] ? [sourceLanguage, LANGUAGE_NAMES[sourceLanguage]] : ['auto', 'source-language'];
+  }
+
+  async translate(text) {
+    const [s, sn] = this.source;
+    const [t, tn] = this.target;
+    const prompt =
+      `<start_of_turn>user\nYou are a professional ${sn} (${s}) to ${tn} (${t}) translator. Your goal is to accurately convey the meaning and nuances of the original ${sn} text while adhering to ${tn} grammar, vocabulary, and cultural sensitivities.\n` +
+      `Produce only the ${tn} translation, without any additional explanations or commentary. Please translate the following ${sn} text into ${tn}:\n\n\n${text}<end_of_turn>\n<start_of_turn>model\n`;
+    const res = await fetch(this.server.baseUrl + '/completion', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.server.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt, n_predict: 400, temperature: 0, stop: ['<end_of_turn>'] }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new Error(`local translation ${res.status}`);
+    return String((await res.json()).content || '').trim();
+  }
+}
+
+// Tencent's Hy-MT: one user message with its standard instruction, no system prompt, the sampling values its
+// makers recommend. It needs no source language and (mostly) leaves a sentence that already is in the target
+// language as it is.
+class HyMtTranslator {
+  constructor(server, target) {
+    this.server = server;
+    this.target = LANGUAGE_NAMES[target] || target;
+  }
+
+  // context = the lines before this one. Speech recognition cuts long sentences apart, and a half sentence
+  // alone is easily misread ("aus dem Lager" became "from the camp"); the model's background form prevents that.
+  async translate(text, context = []) {
+    const content = context.length
+      ? `[Background Information]\n${context.join('\n')}\n\nPlease translate the following text into ${this.target}, taking the provided background information into consideration.\n\n[Source Text]\n${text}`
+      : `Translate the following text into ${this.target}. Note that you should only output the translated result without any additional explanation:\n\n${text}`;
+    const res = await fetch(this.server.baseUrl + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${this.server.key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [{ role: 'user', content }], temperature: 0.7, top_p: 0.6, top_k: 20, repeat_penalty: 1.05, max_tokens: 400 }),
+      signal: AbortSignal.timeout(30000),
+    });
+    if (!res.ok) throw new Error(`local translation ${res.status}`);
+    const data = await res.json();
+    return String((data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
+  }
+}
+
+module.exports = { LLM_MODELS, RUNTIME, list, download, start, isInstalled, supported };

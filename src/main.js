@@ -12,6 +12,7 @@ const { createTranslator, listModels } = require('./translate');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 const { uploadToChat, startLogin } = require('./talk-chat');
 const { copyFile } = require('./clipboard-file');
+const localLlm = require('./local-llm');
 
 // The call page must be able to start audio and keep drawing captions while its window is in the background.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -392,9 +393,20 @@ async function openCall(url, password, web) {
   roomHost = new URL(url).host;
   log(t('statusLoading', { model: settings.engine }));
   const engine = await buildEngine();
-  const translator = settings.translate
-    ? createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage })
-    : null;
+  let translator = null;
+  let llm = null;
+  if (settings.translate && settings.translateProvider === 'builtin') {
+    // translation on this computer: load the model before the bot joins
+    log(t('statusLlmStarting'));
+    try {
+      llm = await localLlm.start(modelsRoot, settings.translateModel);
+    } catch (e) {
+      if (engine.dispose) engine.dispose();
+      throw new Error(e.code === 'missing' ? t('errorLlmMissing', { model: settings.translateModel }) : t('errorLlmStart', { message: e.message }));
+    }
+    translator = llm.translator(settings.targetLanguage, settings.language);
+    log(t('statusLlmReady', { device: llm.kind === 'vulkan' ? 'GPU' : 'CPU' }));
+  } else if (settings.translate) translator = createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage });
 
   const ses = session.fromPartition('persist:call');
   // meeting web clients warn about or refuse unknown browsers; present as the Chrome this Electron is built on
@@ -415,6 +427,7 @@ async function openCall(url, password, web) {
       if (e.code === 'unsupported') log(t('fallbackWeb', { reason: e.message }));
       else {
         if (engine.dispose) engine.dispose();
+        if (llm) llm.stop();
         const known = { notFound: 'errorRoomNotFound', lobby: 'errorLobby', cancelled: 'statusCancelled' }[e.code];
         throw new Error(known ? t(known) : t('errorDirect', { message: e.message }));
       }
@@ -436,7 +449,7 @@ async function openCall(url, password, web) {
       backgroundThrottling: false,
     },
   });
-  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url, direct };
+  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
   // chat of the room, for the live transcript: Talk's API as the guest of this browser session
   const room = parseCallUrl(url);
   call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator };
@@ -555,6 +568,7 @@ async function endCall() {
   await flushed;
   call = null;
   if (ending.engine.dispose) ending.engine.dispose();
+  if (ending.llm) ending.llm.stop();
   lastSegments = ending.segments.map((s) => ({ ...s, speaker: ending.names.get(s.key) || ending.anon.get(s.key) || s.key }));
   lastUrl = ending.url;
   log(t('statusEnded'));
@@ -626,7 +640,7 @@ async function sendTranscript() {
 }
 
 function state() {
-  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
+  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), llmModels: localLlm.list(modelsRoot), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
 }
 
 function callConfig() {
@@ -723,6 +737,7 @@ const COMPONENTS = [
   { pkg: 'koffi', name: 'Koffi', use: 'useKoffi', url: 'https://koffi.dev' },
   { pkg: 'sherpa-onnx-node', name: 'sherpa-onnx', use: 'useSherpa', url: 'https://github.com/k2-fsa/sherpa-onnx' },
   { pkg: '@anthropic-ai/sdk', name: 'Anthropic SDK', use: 'useAnthropic', url: 'https://github.com/anthropics/anthropic-sdk-typescript' },
+  { name: 'llama.cpp', use: 'useLlama', license: 'MIT', url: 'https://github.com/ggml-org/llama.cpp' },
   { name: 'Silero VAD', use: 'useSilero', license: 'MIT', url: 'https://github.com/snakers4/silero-vad' },
   { name: 'Handy', use: 'useHandy', license: 'MIT', url: 'https://github.com/cjpais/Handy' },
 ];
@@ -739,7 +754,7 @@ ipcMain.handle('ui:components', () =>
 );
 ipcMain.handle('ui:openLink', (_e, url) => {
   // only the links of the list above, opened in the user's browser
-  if (url === 'https://ce-data.de/' || COMPONENTS.some((c) => c.url === url)) shell.openExternal(url);
+  if (url === 'https://ce-data.de/' || COMPONENTS.some((c) => c.url === url) || localLlm.LLM_MODELS.some((m) => m.page === url)) shell.openExternal(url);
 });
 ipcMain.handle('ui:speechModels', async () => {
   try {
@@ -749,6 +764,7 @@ ipcMain.handle('ui:speechModels', async () => {
   }
 });
 ipcMain.handle('ui:llmModels', async () => {
+  if (settings.translateProvider === 'builtin') return localLlm.LLM_MODELS.map((m) => m.id);
   try {
     return await listModels(settings.translateProvider, settings.translateBaseUrl, translateKey());
   } catch {
@@ -786,6 +802,20 @@ ipcMain.handle('ui:download', async (_e, id) => {
       toUi('ui:progress', { id, done, total });
     }
   });
+  return state();
+});
+ipcMain.handle('ui:llmDownload', async (_e, id) => {
+  let last = 0;
+  try {
+    await localLlm.download(modelsRoot, id, (done, total) => {
+      if (Date.now() - last > 300 || done === total) {
+        last = Date.now();
+        toUi('ui:progress', { id, done, total });
+      }
+    });
+  } catch (e) {
+    log(e.message);
+  }
   return state();
 });
 ipcMain.handle('ui:saveTranscript', async () => {
@@ -958,3 +988,5 @@ app.whenReady().then(async () => {
 });
 
 app.on('window-all-closed', () => app.quit());
+// never leave the translation model's process behind
+process.on('exit', () => call && call.llm && call.llm.stop());

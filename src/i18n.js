@@ -3,6 +3,17 @@
 'use strict';
 
 const en = {
+  providerBuiltin: 'In Papagei (local model, offline)',
+  llmDownload: 'Download model',
+  llmInstalled: '{name} · {size} · {license} · downloaded.',
+  llmMissing: '{name} · {size} · {license} · not downloaded yet.',
+  llmPage: 'Model page',
+  llmHint: 'Runs on this computer and sends nothing anywhere. With a graphics card about as fast as a cloud service; without one a sentence takes one to several seconds.',
+  statusLlmStarting: 'Starting the translation model ...',
+  statusLlmReady: 'Translation model is running ({device}).',
+  errorLlmMissing: 'The translation model {model} is not downloaded yet (Settings > Translation).',
+  errorLlmStart: 'The translation model did not start: {message}',
+  useLlama: 'runs the local translation model (downloaded on demand)',
   chatLive: 'Live text in the chat',
   chatLiveOff: 'off',
   chatLiveOriginal: 'original',
@@ -158,6 +169,17 @@ const en = {
 };
 
 const de = {
+  providerBuiltin: 'In Papagei (lokales Modell, offline)',
+  llmDownload: 'Modell laden',
+  llmInstalled: '{name} · {size} · {license} · geladen.',
+  llmMissing: '{name} · {size} · {license} · noch nicht geladen.',
+  llmPage: 'Modellseite',
+  llmHint: 'Läuft auf diesem Rechner und sendet nichts nach außen. Mit Grafikkarte etwa so schnell wie ein Cloud-Dienst; ohne dauert ein Satz eine bis mehrere Sekunden.',
+  statusLlmStarting: 'Übersetzungsmodell wird gestartet ...',
+  statusLlmReady: 'Übersetzungsmodell läuft ({device}).',
+  errorLlmMissing: 'Das Übersetzungsmodell {model} ist noch nicht geladen (Einstellungen > Übersetzung).',
+  errorLlmStart: 'Das Übersetzungsmodell ist nicht gestartet: {message}',
+  useLlama: 'führt das lokale Übersetzungsmodell aus (wird bei Bedarf geladen)',
   chatLive: 'Live-Text im Chat',
   chatLiveOff: 'aus',
   chatLiveOriginal: 'Original',
@@ -311,6 +333,17 @@ const de = {
 };
 
 const fr = {
+  providerBuiltin: 'Dans Papagei (modèle local, hors ligne)',
+  llmDownload: 'Télécharger le modèle',
+  llmInstalled: '{name} · {size} · {license} · téléchargé.',
+  llmMissing: '{name} · {size} · {license} · pas encore téléchargé.',
+  llmPage: 'Page du modèle',
+  llmHint: "Fonctionne sur cet ordinateur et n'envoie rien à l'extérieur. Avec une carte graphique, à peu près aussi rapide qu'un service cloud ; sans, une phrase prend une à plusieurs secondes.",
+  statusLlmStarting: 'Démarrage du modèle de traduction ...',
+  statusLlmReady: 'Le modèle de traduction fonctionne ({device}).',
+  errorLlmMissing: "Le modèle de traduction {model} n'est pas encore téléchargé (Paramètres > Traduction).",
+  errorLlmStart: "Le modèle de traduction n'a pas démarré : {message}",
+  useLlama: 'exécute le modèle de traduction local (téléchargé à la demande)',
   chatLive: 'Texte en direct dans le chat',
   chatLiveOff: 'désactivé',
   chatLiveOriginal: 'original',
@@ -464,6 +497,17 @@ const fr = {
 };
 
 const it = {
+  providerBuiltin: 'In Papagei (modello locale, offline)',
+  llmDownload: 'Scarica il modello',
+  llmInstalled: '{name} · {size} · {license} · scaricato.',
+  llmMissing: '{name} · {size} · {license} · non ancora scaricato.',
+  llmPage: 'Pagina del modello',
+  llmHint: "Funziona su questo computer e non invia nulla all'esterno. Con una scheda grafica è veloce quasi quanto un servizio cloud; senza, una frase richiede da uno a più secondi.",
+  statusLlmStarting: 'Avvio del modello di traduzione ...',
+  statusLlmReady: 'Il modello di traduzione è in funzione ({device}).',
+  errorLlmMissing: 'Il modello di traduzione {model} non è ancora stato scaricato (Impostazioni > Traduzione).',
+  errorLlmStart: 'Il modello di traduzione non si è avviato: {message}',
+  useLlama: 'esegue il modello di traduzione locale (scaricato su richiesta)',
   chatLive: 'Testo dal vivo nella chat',
   chatLiveOff: 'disattivato',
   chatLiveOriginal: 'originale',

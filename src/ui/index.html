@@ -44,6 +44,9 @@
   fieldset.wide { display:block; }
   fieldset[hidden] { display:none; }
   .span2 { grid-column:span 2; }
+  fieldset label { min-width:0; }
+  fieldset select, fieldset input[type=text], fieldset input[type=password] { min-width:0; max-width:100%; }
+  .hint a { color:var(--accent); }
   #accountDialog { width:480px; max-width:92vw; }
   #accountDialog button { white-space:nowrap; }
   .span2 button { align-self:flex-start; }
@@ -190,7 +193,7 @@
     <select id="targetLanguage"><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
   </label>
   <label><span data-i18n="translateVia"></span>
-    <select id="translateProvider"><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
+    <select id="translateProvider"><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="builtin" data-i18n="providerBuiltin"></option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
   </label>
   <label><span data-i18n="apiKeyTranslation"></span>
     <input id="translateKey" type="password">
@@ -201,6 +204,7 @@
   <label><span data-i18n="model"></span>
     <select id="translateModelSelect" hidden></select><input id="translateModel" type="text">
   </label>
+  <div id="llmBox" class="hint" hidden><span id="llmState"></span> <a id="llmPage" href="#"></a> <button id="llmDownload" type="button" data-i18n="llmDownload"></button><br><span data-i18n="llmHint"></span></div>
 </fieldset>
 <fieldset class="wide" data-tab="about">
   <legend>Papagei</legend>

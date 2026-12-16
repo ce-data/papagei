@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('api', {
   roomPassword: (password) => ipcRenderer.invoke('ui:roomPassword', password),
   stop: () => ipcRenderer.invoke('ui:stop'),
   download: (id) => ipcRenderer.invoke('ui:download', id),
+  llmDownload: (id) => ipcRenderer.invoke('ui:llmDownload', id),
   llmModels: () => ipcRenderer.invoke('ui:llmModels'),
   speechModels: () => ipcRenderer.invoke('ui:speechModels'),
   components: () => ipcRenderer.invoke('ui:components'),

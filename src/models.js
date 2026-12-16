@@ -118,4 +118,4 @@ async function download(root, id, onProgress = () => {}) {
   return dir;
 }
 
-module.exports = { MODELS, VAD, list, download, isInstalled, modelDir, withId };
+module.exports = { MODELS, VAD, list, download, downloadFile, isInstalled, modelDir, withId };

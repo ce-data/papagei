@@ -67,6 +67,15 @@ The live text can also be written into the room's chat (switch in the main windo
 both). The bot posts under its own name as the guest it is, one message per speaker turn and at the latest every
 20 seconds, announces it in the chat when it starts, and the notice in the video says so too.
 
+## Translation without a service (trial)
+
+*Settings > Translation > "In Papagei itself"* translates on the computer: a small translation model run by
+[llama.cpp](https://github.com/ggml-org/llama.cpp)'s server as a child process for the length of the call
+(`src/local-llm.js`; 127.0.0.1 only, free port, random key). Model and server are downloaded on demand and
+checked against pinned checksums; Windows x64 only for now. Models: Hy-MT3 1.8B (default, 1.3 GB), Hy-MT3 7B
+(5.1 GB, best wording, wants a graphics card), TranslateGemma 4B (2.5 GB). With a graphics card a sentence takes
+about 0.1 s, on the processor alone 0.8 to 2.2 s (measured on a fast desktop).
+
 ## Run
 
 ```bash

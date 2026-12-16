@@ -10,6 +10,7 @@ const PROVIDERS = {
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-5-mini' },
   anthropic: { url: 'https://api.anthropic.com', model: 'claude-sonnet-5-5' },
   local: { url: 'http://localhost:11434/v1', model: '' },
+  builtin: { url: '', model: 'hy-mt3-1.8b' },
 };
 let current = null;
 let strings = {};
@@ -38,10 +39,12 @@ function render(state) {
   $('showCallWindow').checked = state.settings.showCallWindow;
   $('fontSize').value = state.settings.fontSize;
   $('apiKey').placeholder = state.settings.hasApiKey ? t('keySaved') : t('keyMissing');
-  $('translateKey').placeholder = state.settings.translateProvider === 'local' ? t('keyNotNeeded') : state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
-  $('translateKey').disabled = state.settings.translateProvider === 'local';
+  const keyless = ['local', 'builtin'].includes(state.settings.translateProvider);
+  $('translateKey').placeholder = keyless ? t('keyNotNeeded') : state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
+  $('translateKey').disabled = keyless;
+  renderLlm();
   $('cloudBaseUrl').disabled = state.settings.cloudProvider !== 'custom';
-  $('translateBaseUrl').disabled = ['tensorx', 'anthropic', 'openai'].includes(state.settings.translateProvider);
+  $('translateBaseUrl').disabled = ['tensorx', 'anthropic', 'openai', 'builtin'].includes(state.settings.translateProvider);
   $('start').disabled = state.running;
   $('stop').disabled = !state.running;
   renderModels();
@@ -150,6 +153,28 @@ function modelPicker(selectId, inputId, load) {
     input.hidden = known;
   };
 }
+// the built-in translation model: what is chosen, whether it is downloaded, and the button to get it
+function renderLlm() {
+  const builtin = current.settings.translateProvider === 'builtin';
+  $('llmBox').hidden = !builtin;
+  if (!builtin) return;
+  const m = (current.llmModels || []).find((x) => x.id === current.settings.translateModel);
+  $('llmDownload').hidden = !m || m.installed;
+  $('llmState').textContent = m ? t(m.installed ? 'llmInstalled' : 'llmMissing', { name: m.name, size: m.sizeText, license: m.license }) : '';
+  $('llmPage').textContent = m ? t('llmPage') : '';
+  $('llmPage').onclick = (e) => {
+    e.preventDefault();
+    if (m) window.api.openLink(m.page);
+  };
+}
+$('llmDownload').addEventListener('click', async () => {
+  $('llmDownload').disabled = true;
+  try {
+    render(await window.api.llmDownload(current.settings.translateModel));
+  } finally {
+    $('llmDownload').disabled = false;
+  }
+});
 const refreshLlmModels = modelPicker('translateModelSelect', 'translateModel', () => window.api.llmModels());
 const refreshSpeechModels = modelPicker('cloudModelSelect', 'cloudModel', () => window.api.speechModels());
 const refreshModelLists = () => Promise.all([refreshLlmModels(), refreshSpeechModels()]);
@@ -286,7 +311,11 @@ $('passwordDialog').addEventListener('close', () => {
 
 window.api.on('ui:log', (text) => ($('log').textContent = text));
 window.api.on('ui:state', render);
-window.api.on('ui:progress', (p) => ($('log').textContent = t('downloading', { percent: Math.round((p.done / p.total) * 100) })));
+window.api.on('ui:progress', (p) => {
+  const text = t('downloading', { percent: Math.round((p.done / p.total) * 100) });
+  $('log').textContent = text;
+  if (!$('llmBox').hidden && !$('llmDownload').hidden) $('llmState').textContent = text;
+});
 window.api.on('ui:segments', (segments) => {
   const box = $('transcript');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
