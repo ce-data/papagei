@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   components: () => ipcRenderer.invoke('ui:components'),
   openLink: (url) => ipcRenderer.invoke('ui:openLink', url),
   saveTranscript: () => ipcRenderer.invoke('ui:saveTranscript'),
+  sendTranscript: () => ipcRenderer.invoke('ui:sendTranscript'),
   on: (channel, cb) => {
     if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
   },

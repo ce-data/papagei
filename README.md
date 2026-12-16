@@ -50,6 +50,14 @@ Two ways, chosen in *Settings > General > Connection*:
 In both modes `src/call-preload.js` replaces camera, microphone and screen capture of the page with the caption
 canvas and silence, and taps the sound of every incoming connection.
 
+## Transcript
+
+The transcript can be saved as text (`.txt`) or Markdown (`.md`), and sent as a file into the chat of the Talk
+room, by button or automatically when the call ends. Talk has no file upload for guests, so sending needs a
+Nextcloud account (user name and app password, *Settings > General*) that is a member of the conversation: the
+file is uploaded to the Talk folder of that account and shared with the room (`src/talk-chat.js`). The login is
+only ever sent to the server it was entered for.
+
 ## Run
 
 ```bash

@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'ncServer', 'ncUser', 'chatFormat'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -31,6 +31,8 @@ function render(state) {
   applyLanguage(state);
   $('version').textContent = state.version ? `Papagei ${state.version}` : '';
   $('about').textContent = `Papagei ${state.version || ''} · ${t('claim')} · by ce-data`;
+  $('chatAuto').checked = state.settings.chatAuto;
+  $('ncPassword').placeholder = state.settings.hasNcPassword ? t('keySaved') : t('keyMissing');
   for (const f of fields) $(f).value = state.settings[f];
   $('translate').checked = state.settings.translate;
   $('showCallWindow').checked = state.settings.showCallWindow;
@@ -153,11 +155,13 @@ const refreshSpeechModels = modelPicker('cloudModelSelect', 'cloudModel', () => 
 const refreshModelLists = () => Promise.all([refreshLlmModels(), refreshSpeechModels()]);
 
 async function save() {
-  const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, fontSize: Number($('fontSize').value) || 22 };
+  const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
   for (const f of fields) patch[f] = $(f).value;
   if ($('apiKey').value) patch.apiKey = $('apiKey').value;
+  if ($('ncPassword').value) patch.ncPassword = $('ncPassword').value;
   if ($('translateKey').value) patch.translateKey = $('translateKey').value;
   $('apiKey').value = '';
+  $('ncPassword').value = '';
   $('translateKey').value = '';
   render(await window.api.save(patch));
   refreshModelLists();
@@ -177,7 +181,7 @@ $('translateProvider').addEventListener('change', () => {
     $('translateModel').value = preset.model;
   }
 });
-for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey']) $(id).addEventListener('change', save);
+for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey', 'chatAuto', 'ncPassword']) $(id).addEventListener('change', save);
 
 $('start').addEventListener('click', async () => {
   try {
@@ -191,6 +195,14 @@ $('start').addEventListener('click', async () => {
 });
 $('stop').addEventListener('click', async () => render(await window.api.stop()));
 $('save').addEventListener('click', () => window.api.saveTranscript());
+$('send').addEventListener('click', async () => {
+  $('send').disabled = true;
+  try {
+    await window.api.sendTranscript();
+  } finally {
+    $('send').disabled = false;
+  }
+});
 // the room is password-protected: ask, hand the answer to the bot (empty = cancel, the bot leaves)
 window.api.on('ui:passwordNeeded', ({ wrong }) => {
   $('passwordHint').textContent = t(wrong ? 'passwordWrong' : 'passwordNeeded');

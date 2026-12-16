@@ -10,6 +10,7 @@ const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
+const { uploadToChat } = require('./talk-chat');
 
 // The call page must be able to start audio and keep drawing captions while its window is in the background.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -44,6 +45,12 @@ const DEFAULTS = {
   fontSize: 22,
   noticeSeconds: 12,
   showCallWindow: false, // the embedded meeting page; only worth showing to see what the bot does
+  // transcript into the Talk chat: needs a Nextcloud account that is a member of the conversation
+  ncServer: '', // address of the Nextcloud the account belongs to; the login is never sent anywhere else
+  ncUser: '',
+  ncPasswordEnc: '', // app password
+  chatFormat: 'md', // txt | md
+  chatAuto: false, // send the transcript to the chat when the call ends
   apiKeyEnc: '',
 };
 
@@ -128,9 +135,13 @@ function translateKey() {
   return process.env.PAPAGEI_TRANSLATE_KEY || (p === 'tensorx' && process.env.PAPAGEI_API_KEY) || decrypt((settings.translateKeysEnc || {})[p]);
 }
 
+function ncPassword() {
+  return process.env.PAPAGEI_NC_PASSWORD || decrypt(settings.ncPasswordEnc);
+}
+
 function publicSettings() {
-  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ...rest } = settings;
-  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey() };
+  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ncPasswordEnc, ...rest } = settings;
+  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey(), hasNcPassword: !!ncPassword() };
 }
 
 function toUi(channel, payload) {
@@ -436,20 +447,75 @@ async function endCall() {
   call = null;
   if (ending.engine.dispose) ending.engine.dispose();
   lastSegments = ending.segments.map((s) => ({ ...s, speaker: ending.names.get(s.key) || ending.anon.get(s.key) || s.key }));
+  lastUrl = ending.url;
   log(t('statusEnded'));
   toUi('ui:state', state());
+  if (settings.chatAuto && lastSegments.some((x) => x.final)) await sendTranscript().catch((e) => log(e.message));
 }
 
 let lastSegments = [];
 
+let lastUrl = '';
+
+const clock = (time) => new Date(time).toLocaleTimeString('de-DE');
+const stamp = () => {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}-${p(d.getMinutes())}` };
+};
+
+function currentSegments() {
+  return (call ? call.segments.map((s) => ({ ...s, speaker: speakerName(s.key) })) : lastSegments).filter((s) => s.final);
+}
+
 function transcriptText(segments) {
-  return segments
-    .filter((s) => s.final)
-    .map((s) => {
-      const t = new Date(s.time).toLocaleTimeString('de-DE');
-      return `[${t}] ${s.speaker}: ${s.text}` + (s.translation ? `\n           => ${s.translation}` : '');
-    })
-    .join('\n');
+  return segments.map((s) => `[${clock(s.time)}] ${s.speaker}: ${s.text}` + (s.translation ? `\n           => ${s.translation}` : '')).join('\n') + '\n';
+}
+
+// Markdown: the speaker as a heading line once per turn, the translation as a quote under its sentence
+function transcriptMarkdown(segments) {
+  const out = [`# ${t('transcriptFile')} ${stamp().date}`];
+  let speaker = null;
+  for (const s of segments) {
+    if (s.speaker !== speaker) {
+      speaker = s.speaker;
+      out.push('', `**${speaker}** · ${clock(s.time)}`);
+    }
+    out.push('', s.text);
+    if (s.translation && s.translation.trim() !== s.text.trim()) out.push('', `> ${s.translation}`);
+  }
+  return out.join('\n') + '\n';
+}
+
+const transcriptAs = (format, segments) => (format === 'md' ? transcriptMarkdown(segments) : transcriptText(segments));
+
+// Posts the transcript as a file into the chat of the room of the current (or last) call.
+async function sendTranscript() {
+  const segments = currentSegments();
+  if (!segments.length) throw new Error(t('errorNoTranscript'));
+  const password = ncPassword();
+  if (!settings.ncServer || !settings.ncUser || !password) throw new Error(t('errorChatAccount'));
+  const target = parseCallUrl(call ? call.url : lastUrl);
+  let server;
+  try {
+    server = new URL(/^https?:\/\//i.test(settings.ncServer) ? settings.ncServer : 'https://' + settings.ncServer);
+  } catch {
+    throw new Error(t('errorChatAccount'));
+  }
+  // the login goes only to the server it was entered for, and only encrypted
+  if (!target || target.host !== server.host || !target.base.startsWith('https://')) throw new Error(t('errorChatServer', { server: server.host }));
+  const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
+  const { date, time } = stamp();
+  const name = `${t('transcriptFile')} ${date} ${time}.${format}`;
+  try {
+    await uploadToChat({ base: target.base, token: target.token, user: settings.ncUser, password, name, content: transcriptAs(format, segments) });
+  } catch (e) {
+    if (e.code === 'login') throw new Error(t('errorChatLogin'));
+    if (e.code === 'share') throw new Error(t('errorChatShare'));
+    throw new Error(t('errorChatFailed', { message: e.message || String(e) }));
+  }
+  log(t('statusChatSent', { name }));
+  return true;
 }
 
 function state() {
@@ -515,8 +581,9 @@ ipcMain.on('call:event', (e, ev) => {
 
 ipcMain.handle('ui:state', () => state());
 ipcMain.handle('ui:save', (_e, patch) => {
-  const { apiKey: key, translateKey: tKey, ...rest } = patch;
-  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('KeyEnc')) settings[k] = rest[k];
+  const { apiKey: key, translateKey: tKey, ncPassword: ncKey, ...rest } = patch;
+  for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc')) settings[k] = rest[k];
+  if (typeof ncKey === 'string' && ncKey) settings.ncPasswordEnc = safeStorage.encryptString(ncKey).toString('base64');
   if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();
@@ -600,11 +667,21 @@ ipcMain.handle('ui:download', async (_e, id) => {
   return state();
 });
 ipcMain.handle('ui:saveTranscript', async () => {
-  const segments = call ? call.segments.map((s) => ({ ...s, speaker: speakerName(s.key) })) : lastSegments;
-  const res = await dialog.showSaveDialog(ui, { defaultPath: `${t('transcriptFile')} ${new Date().toISOString().slice(0, 10)}.txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
+  const res = await dialog.showSaveDialog(ui, {
+    defaultPath: `${t('transcriptFile')} ${stamp().date}.txt`,
+    filters: [{ name: 'Text', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }],
+  });
   if (res.canceled || !res.filePath) return false;
-  fs.writeFileSync(res.filePath, transcriptText(segments) + '\n', 'utf8');
+  fs.writeFileSync(res.filePath, transcriptAs(/\.md$/i.test(res.filePath) ? 'md' : 'txt', currentSegments()), 'utf8');
   return true;
+});
+ipcMain.handle('ui:sendTranscript', async () => {
+  try {
+    return await sendTranscript();
+  } catch (e) {
+    log(e.message);
+    return false;
+  }
 });
 
 // ------------------------------------------------------------------ start

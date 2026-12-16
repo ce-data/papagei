@@ -96,7 +96,7 @@
   </label>
 </div>
 <div id="transcript"></div>
-<footer><span id="log"></span><span id="version"></span><button id="save" data-i18n="saveTranscript"></button></footer>
+<footer><span id="log"></span><span id="version"></span><button id="send" data-i18n="sendToChat"></button><button id="save" data-i18n="saveTranscript"></button></footer>
 </section>
 <section id="settingsView" hidden>
 <div class="viewhead"><button id="back" data-i18n="back"></button><h2 data-i18n="settings"></h2></div>
@@ -123,6 +123,23 @@
   </label>
   <label class="check span2"><input id="showCallWindow" type="checkbox"> <span data-i18n="showBotWindow"></span></label>
   <div class="hint" data-i18n="clientHint"></div>
+</fieldset>
+<fieldset data-tab="general">
+  <legend data-i18n="chatSection"></legend>
+  <label><span data-i18n="ncServer"></span>
+    <input id="ncServer" type="text" placeholder="https://cloud.example.com">
+  </label>
+  <label><span data-i18n="ncUser"></span>
+    <input id="ncUser" type="text" autocomplete="off">
+  </label>
+  <label><span data-i18n="ncPassword"></span>
+    <input id="ncPassword" type="password" autocomplete="new-password">
+  </label>
+  <label><span data-i18n="chatFormat"></span>
+    <select id="chatFormat"><option value="md">Markdown (.md)</option><option value="txt">Text (.txt)</option></select>
+  </label>
+  <label class="check span2"><input id="chatAuto" type="checkbox"> <span data-i18n="chatAuto"></span></label>
+  <div class="hint" data-i18n="chatHint"></div>
 </fieldset>
 <fieldset class="wide" data-tab="speech">
   <legend data-i18n="speechRecognition"></legend>
@@ -168,6 +185,7 @@
 <fieldset class="wide" data-tab="about">
   <legend>Papagei</legend>
   <div id="about"></div>
+  <div class="hint" data-i18n="aboutAuthor"></div>
 </fieldset>
 <fieldset class="wide" data-tab="about">
   <legend data-i18n="components"></legend>
