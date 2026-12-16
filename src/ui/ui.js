@@ -193,6 +193,11 @@ $('start').addEventListener('click', async () => {
 });
 $('stop').addEventListener('click', async () => render(await window.api.stop()));
 $('save').addEventListener('click', () => window.api.saveTranscript());
+// the ce-data logo leads to the website, in the user's browser
+$('cedataLink').addEventListener('click', (e) => {
+  e.preventDefault();
+  window.api.openLink('https://ce-data.de/');
+});
 $('copy').addEventListener('click', () => window.api.copyTranscript());
 // the stored Nextcloud accounts, one per server
 function renderAccounts() {

@@ -198,7 +198,8 @@ function speakerColor(key) {
 function pushCaptions() {
   if (!call) return;
   const lines = call.segments.slice(-16).map((s) => ({ speaker: speakerName(s.key), color: speakerColor(s.key), text: s.text, translation: s.translation, final: s.final }));
-  toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
+  // the app window leaves out a translation that only repeats the original
+  toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, translation: realTranslation(s), speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
   if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '' });
 }
 
@@ -296,7 +297,7 @@ function onFinal(key, utterance, text) {
         seg.translation = t;
         seg.translationDone = true;
         pushCaptions();
-        if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
+        if (process.env.PAPAGEI_TRANSCRIPT_LOG && call) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
       })
       .catch((e) => {
         seg.translationDone = true;
@@ -686,8 +687,8 @@ ipcMain.on('call:event', (e, ev) => {
 });
 
 ipcMain.handle('ui:state', () => state());
-ipcMain.handle('ui:save', (_e, patch) => {
-  const { apiKey: key, translateKey: tKey, ...rest } = patch;
+// Takes over changed settings; what can change during a call takes effect at once.
+function applySettings(rest) {
   const chatBefore = chatMode();
   for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && k !== 'ncAccounts') settings[k] = rest[k];
   if (call && chatMode() !== chatBefore) {
@@ -700,6 +701,11 @@ ipcMain.handle('ui:save', (_e, patch) => {
       call.chat.announced = false;
     } else chatAnnounce(call.chat);
   }
+}
+
+ipcMain.handle('ui:save', (_e, patch) => {
+  const { apiKey: key, translateKey: tKey, ...rest } = patch;
+  applySettings(rest);
   if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();
@@ -733,7 +739,7 @@ ipcMain.handle('ui:components', () =>
 );
 ipcMain.handle('ui:openLink', (_e, url) => {
   // only the links of the list above, opened in the user's browser
-  if (COMPONENTS.some((c) => c.url === url)) shell.openExternal(url);
+  if (url === 'https://ce-data.de/' || COMPONENTS.some((c) => c.url === url)) shell.openExternal(url);
 });
 ipcMain.handle('ui:speechModels', async () => {
   try {
@@ -939,7 +945,7 @@ app.whenReady().then(async () => {
   for (const step of (process.env.PAPAGEI_SET_LATER || '').split(';;').filter(Boolean)) {
     const at = step.indexOf(':');
     setTimeout(() => {
-      Object.assign(settings, JSON.parse(step.slice(at + 1)));
+      applySettings(JSON.parse(step.slice(at + 1)));
       log(`settings changed: ${step.slice(at + 1)}`);
       pushCaptions();
     }, Number(step.slice(0, at)) * 1000);
