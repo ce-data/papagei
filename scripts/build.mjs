@@ -2,9 +2,11 @@
 import { packager } from '@electron/packager';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fetchLlama } from './fetch-llama.mjs';
 
 const root = path.join(import.meta.dirname, '..');
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+await fetchLlama(); // the built-in translation's server travels with the program
 const [out] = await packager({
   dir: root,
   name: 'Papagei',

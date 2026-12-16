@@ -71,8 +71,9 @@ both). The bot posts under its own name as the guest it is, one message per spea
 
 *Settings > Translation > "In Papagei itself"* translates on the computer: a small translation model run by
 [llama.cpp](https://github.com/ggml-org/llama.cpp)'s server as a child process for the length of the call
-(`src/local-llm.js`; 127.0.0.1 only, free port, random key). Model and server are downloaded on demand and
-checked against pinned checksums; Windows x64 only for now. Models: Hy-MT3 1.8B (default, 1.3 GB), Hy-MT3 7B
+(`src/local-llm.js`; 127.0.0.1 only, free port, random key). The server (about 57 MB) is part of the build:
+`scripts/fetch-llama.mjs` takes it from llama.cpp's official release into `vendor/llama.cpp`, checksum pinned;
+only the model is downloaded on demand, checksum pinned too. Windows x64 only for now. Models: Hy-MT3 1.8B (default, 1.3 GB), Hy-MT3 7B
 (5.1 GB, best wording, wants a graphics card), TranslateGemma 4B (2.5 GB). With a graphics card a sentence takes
 about 0.1 s, on the processor alone 0.8 to 2.2 s (measured on a fast desktop).
 
@@ -105,8 +106,9 @@ Models are data files (ONNX) from Hugging Face / the sherpa-onnx GitHub releases
 ## Build (Windows)
 
 `npm run build` packages the app with `@electron/packager` into `dist/<version>/Papagei-win32-x64/` (`Papagei.exe` plus
-resources, no installer). Sign `Papagei.exe` before handing the folder out. Speech models are not included;
-the app downloads the chosen model on first use.
+resources, no installer); it first fetches llama.cpp's server into `vendor/llama.cpp` (see above). Sign
+`Papagei.exe` before handing the folder out. Speech and translation models are not included; the app downloads
+the chosen model on first use.
 
 ## License
 

@@ -405,7 +405,7 @@ async function openCall(url, password, web) {
       throw new Error(e.code === 'missing' ? t('errorLlmMissing', { model: settings.translateModel }) : t('errorLlmStart', { message: e.message }));
     }
     translator = llm.translator(settings.targetLanguage, settings.language);
-    log(t('statusLlmReady', { device: llm.kind === 'vulkan' ? 'GPU' : 'CPU' }));
+    log(t('statusLlmReady', { device: llm.kind === 'gpu' ? 'GPU' : 'CPU' }));
   } else if (settings.translate) translator = createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage });
 
   const ses = session.fromPartition('persist:call');
