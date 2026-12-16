@@ -116,6 +116,17 @@ MIT, see [LICENSE](LICENSE). The ce-data logo (`assets/logo-*.svg`) is a tradema
 the MIT license; replace it in a fork. Third-party components keep their own licenses (listed in the app under
 Einstellungen); speech models are licensed by their respective publishers.
 
+### Installer
+
+`npm run installer` (after the build and after signing `Papagei.exe`) makes `dist/<version>/Papagei-<version>-setup.exe`
+with [Inno Setup](https://jrsoftware.org/isinfo.php) 6.7 or later (`installer/papagei.iss`). The setup asks whether
+to install for all users (administrator rights, Program Files) or only for the current user (no administrator
+rights), in English, German, French or Italian after the Windows language. Set `PAPAGEI_SIGN_SCRIPT` to a
+PowerShell script that signs the files it is given, and the setup and its uninstaller are signed too.
+
+Silent: `Papagei-<version>-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /ALLUSERS` (or `/CURRENTUSER`).
+Settings and downloaded models are in `%APPDATA%\Papagei`; uninstalling keeps them unless you say otherwise.
+
 ## Not done yet
 
-Tray icon, installer, Teams / Google Meet.
+Tray icon, Teams / Google Meet.
