@@ -61,7 +61,7 @@ conversation (*Settings > General*): one account per Nextcloud server, added thr
 browser (login flow v2, which issues an app password) or by hand. The file is uploaded to the Talk folder of
 that account and shared with the room (`src/talk-chat.js`). A login is only ever sent to its own server.
 Without an account for the server of the call, Papagei offers to sign in or to open the room in the browser
-with the transcript on the clipboard, to paste it by hand.
+with the transcript on the clipboard as a file (Windows; elsewhere as text), to paste it by hand.
 
 ## Run
 

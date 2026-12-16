@@ -11,6 +11,7 @@ const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 const { uploadToChat, startLogin } = require('./talk-chat');
+const { copyFile } = require('./clipboard-file');
 
 // The call page must be able to start audio and keep drawing captions while its window is in the background.
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
@@ -771,16 +772,28 @@ ipcMain.handle('ui:sendTranscript', async () => {
 });
 // The way without an account: transcript to the clipboard, the room in the user's own browser (where they are
 // usually signed in), paste with Ctrl+V.
-ipcMain.handle('ui:openChat', () => {
+ipcMain.handle('ui:openChat', async () => {
   const target = parseCallUrl(call ? call.url : lastUrl);
   const segments = currentSegments();
   if (!target || !segments.length) {
     log(t('errorNoTranscript'));
     return false;
   }
-  clipboard.writeText(transcriptMarkdown(segments));
+  // as a file, so that the paste becomes an attachment; where that is not possible, as text
+  const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
+  const { date, time } = stamp();
+  let asFile = false;
+  try {
+    const dir = path.join(app.getPath('temp'), 'Papagei');
+    fs.mkdirSync(dir, { recursive: true });
+    for (const old of fs.readdirSync(dir)) fs.rmSync(path.join(dir, old), { force: true }); // transcripts of earlier calls
+    const file = path.join(dir, `${t('transcriptFile')} ${date} ${time}.${format}`);
+    fs.writeFileSync(file, transcriptAs(format, segments), 'utf8');
+    asFile = await copyFile(file);
+  } catch {}
+  if (!asFile) clipboard.writeText(transcriptMarkdown(segments));
   shell.openExternal(`${target.base}/call/${encodeURIComponent(target.token)}`);
-  log(t('statusChatOpened'));
+  log(t(asFile ? 'statusChatOpenedFile' : 'statusChatOpened'));
   return true;
 });
 

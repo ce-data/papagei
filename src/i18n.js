@@ -4,7 +4,8 @@
 
 const en = {
   accountTitle: 'No Nextcloud account for {server}',
-  accountText: 'Sending the file needs a Nextcloud account for this server. Sign in now, or open the chat in your browser: the transcript is copied to the clipboard and you paste it there with Ctrl+V.',
+  accountText: 'Sending the file needs a Nextcloud account for this server. Sign in now, or open the chat in your browser: the transcript is copied to the clipboard as a file and you paste it there with Ctrl+V.',
+  statusChatOpenedFile: 'Transcript copied as a file. Paste it into the chat in the browser with Ctrl+V.',
   accountSignIn: 'Sign in now',
   accountBrowser: 'Open chat in browser',
   statusChatOpened: 'Transcript copied. Paste it into the chat in the browser with Ctrl+V.',
@@ -150,7 +151,8 @@ const en = {
 
 const de = {
   accountTitle: 'Kein Nextcloud-Konto für {server}',
-  accountText: 'Zum Senden der Datei wird ein Nextcloud-Konto für diesen Server gebraucht. Jetzt anmelden, oder den Chat im Browser öffnen: Das Transkript wird in die Zwischenablage kopiert und dort mit Strg+V eingefügt.',
+  accountText: 'Zum Senden der Datei wird ein Nextcloud-Konto für diesen Server gebraucht. Jetzt anmelden, oder den Chat im Browser öffnen: Das Transkript wird als Datei in die Zwischenablage kopiert und dort mit Strg+V eingefügt.',
+  statusChatOpenedFile: 'Transkript als Datei kopiert. Im Browser mit Strg+V in den Chat einfügen.',
   accountSignIn: 'Jetzt anmelden',
   accountBrowser: 'Chat im Browser öffnen',
   statusChatOpened: 'Transkript kopiert. Im Browser mit Strg+V in den Chat einfügen.',
@@ -294,7 +296,8 @@ const de = {
 
 const fr = {
   accountTitle: 'Aucun compte Nextcloud pour {server}',
-  accountText: "L'envoi du fichier nécessite un compte Nextcloud pour ce serveur. Connectez-vous maintenant, ou ouvrez le chat dans votre navigateur : la transcription est copiée dans le presse-papiers et vous la collez avec Ctrl+V.",
+  accountText: "L'envoi du fichier nécessite un compte Nextcloud pour ce serveur. Connectez-vous maintenant, ou ouvrez le chat dans votre navigateur : la transcription est copiée comme fichier dans le presse-papiers et vous la collez avec Ctrl+V.",
+  statusChatOpenedFile: 'Transcription copiée comme fichier. Collez-la dans le chat du navigateur avec Ctrl+V.',
   accountSignIn: 'Se connecter maintenant',
   accountBrowser: 'Ouvrir le chat dans le navigateur',
   statusChatOpened: 'Transcription copiée. Collez-la dans le chat du navigateur avec Ctrl+V.',
@@ -438,7 +441,8 @@ const fr = {
 
 const it = {
   accountTitle: 'Nessun account Nextcloud per {server}',
-  accountText: 'Per inviare il file serve un account Nextcloud per questo server. Accedi ora, oppure apri la chat nel browser: la trascrizione viene copiata negli appunti e la incolli lì con Ctrl+V.',
+  accountText: 'Per inviare il file serve un account Nextcloud per questo server. Accedi ora, oppure apri la chat nel browser: la trascrizione viene copiata negli appunti come file e la incolli lì con Ctrl+V.',
+  statusChatOpenedFile: 'Trascrizione copiata come file. Incollala nella chat del browser con Ctrl+V.',
   accountSignIn: 'Accedi ora',
   accountBrowser: 'Apri la chat nel browser',
   statusChatOpened: 'Trascrizione copiata. Incollala nella chat del browser con Ctrl+V.',
