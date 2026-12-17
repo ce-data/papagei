@@ -20,7 +20,7 @@ contextBridge.exposeInMainWorld('api', {
   setupProblem: () => ipcRenderer.invoke('ui:setupProblem'),
   makeSummary: () => ipcRenderer.invoke('ui:makeSummary'),
   summaryModels: () => ipcRenderer.invoke('ui:summaryModels'),
-  ncLogin: (address) => ipcRenderer.invoke('ui:ncLogin', address),
+  ncLogin: (address, copy) => ipcRenderer.invoke('ui:ncLogin', address, !!copy),
   ncAccountAdd: (account) => ipcRenderer.invoke('ui:ncAccountAdd', account),
   ncAccountRemove: (host) => ipcRenderer.invoke('ui:ncAccountRemove', host),
   ncLoginCancel: () => ipcRenderer.invoke('ui:ncLoginCancel'),

@@ -1026,7 +1026,8 @@ ipcMain.handle('ui:copyTranscript', async (_e, what) => {
 
 // Sign-in with Nextcloud: opens the confirmation page in the user's browser and waits for the app password.
 let ncLogin = null;
-ipcMain.handle('ui:ncLogin', async (_e, address) => {
+// copy = put the sign-in link on the clipboard instead of opening the default browser
+ipcMain.handle('ui:ncLogin', async (_e, address, copy) => {
   if (ncLogin) ncLogin.cancel();
   ncLogin = null;
   const raw = String(address || '').trim();
@@ -1039,7 +1040,8 @@ ipcMain.handle('ui:ncLogin', async (_e, address) => {
     return { ok: false, message: t('ncLoginFailed', { message: e.message || String(e) }) };
   }
   ncLogin = flow;
-  shell.openExternal(flow.url);
+  if (copy) clipboard.writeText(flow.url);
+  else shell.openExternal(flow.url);
   try {
     const got = await flow.wait();
     if (ncLogin === flow) ncLogin = null;

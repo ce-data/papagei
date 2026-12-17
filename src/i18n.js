@@ -3,6 +3,8 @@
 'use strict';
 
 const en = {
+  ncLoginCopy: 'Copy the sign-in link',
+  ncLoginCopied: 'The sign-in link is on the clipboard. Open it in your browser and confirm the sign-in there; Papagei is waiting.',
   translateNone: 'no translation',
   translateOffHint: 'No translation model is ready. Choose one under Settings > Translation (download it, or enter the key of a cloud provider).',
   setupTitle: 'Not ready to join yet',
@@ -204,6 +206,8 @@ const en = {
 };
 
 const de = {
+  ncLoginCopy: 'Anmeldelink kopieren',
+  ncLoginCopied: 'Der Anmeldelink liegt in der Zwischenablage. Im eigenen Browser öffnen und die Anmeldung dort bestätigen; Papagei wartet darauf.',
   translateNone: 'keine Übersetzung',
   translateOffHint: 'Es ist kein Übersetzungsmodell bereit. Unter Einstellungen > Übersetzung eines wählen (herunterladen oder den Schlüssel eines Cloud-Anbieters eintragen).',
   setupTitle: 'Noch nicht bereit zum Beitreten',
@@ -403,6 +407,8 @@ const de = {
 };
 
 const fr = {
+  ncLoginCopy: 'Copier le lien de connexion',
+  ncLoginCopied: 'Le lien de connexion est dans le presse-papiers. Ouvrez-le dans votre navigateur et confirmez-y la connexion ; Papagei attend.',
   translateNone: 'pas de traduction',
   translateOffHint: "Aucun modèle de traduction n'est prêt. Choisissez-en un sous Paramètres > Traduction (téléchargez-le ou saisissez la clé d'un fournisseur cloud).",
   setupTitle: 'Pas encore prêt à rejoindre',
@@ -602,6 +608,8 @@ const fr = {
 };
 
 const it = {
+  ncLoginCopy: 'Copia il link di accesso',
+  ncLoginCopied: "Il link di accesso è negli appunti. Aprilo nel tuo browser e conferma lì l'accesso; Papagei è in attesa.",
   translateNone: 'nessuna traduzione',
   translateOffHint: 'Nessun modello di traduzione è pronto. Scegline uno in Impostazioni > Traduzione (scaricalo o inserisci la chiave di un provider cloud).',
   setupTitle: 'Non ancora pronto per partecipare',

@@ -426,20 +426,25 @@ $('ncAdd').addEventListener('click', async () => {
 });
 // sign-in with Nextcloud: the browser opens, we wait for the confirmation there
 let signingIn = false;
-$('ncLogin').addEventListener('click', async () => {
+// copy = the link goes to the clipboard, for a browser of one's own choice
+async function signIn(copy) {
   if (signingIn) return window.api.ncLoginCancel();
   signingIn = true;
   $('ncLogin').textContent = t('ncLoginCancel');
-  $('ncLoginState').textContent = t('ncLoginWaiting');
-  const res = await window.api.ncLogin($('ncServer').value || $('url').value);
+  $('ncLoginCopy').disabled = true;
+  $('ncLoginState').textContent = t(copy ? 'ncLoginCopied' : 'ncLoginWaiting');
+  const res = await window.api.ncLogin($('ncServer').value || $('url').value, copy);
   signingIn = false;
   if (res.state) {
     $('ncServer').value = '';
     render(res.state);
   }
   $('ncLogin').textContent = t('ncLogin');
+  $('ncLoginCopy').disabled = false;
   $('ncLoginState').textContent = res.message;
-});
+}
+$('ncLogin').addEventListener('click', () => signIn(false));
+$('ncLoginCopy').addEventListener('click', () => signIn(true));
 let sendWhat = 'transcript'; // what the account dialog's choices go on with
 $('send').addEventListener('click', () =>
   withContent($('send'), async (what) => {
