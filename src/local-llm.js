@@ -59,6 +59,45 @@ const LLM_MODELS = [
     prompt: 'gemma-translate',
     file: { name: 'translategemma-4b-it.Q4_K_M.gguf', size: 2489909760, sha256: '81200d03e843d2ec1ece6eeafe7d13cb6e5211e1fcd336ade55790b683a08330', url: 'https://huggingface.co/mradermacher/translategemma-4b-it-GGUF/resolve/main/translategemma-4b-it.Q4_K_M.gguf' },
   },
+  // Models for the summary of a call (use: 'summary'): general chat models with room for a long transcript.
+  // Measured 2026-12-17 on a German / English meeting of 730 words (graphics card / 8 processor threads):
+  // Gemma 4 E4B 3 s / 21 s, Gemma 4 12B 5 s / 86 s, Qwen3.8 27B 9 s / not tried. Qwen3.5 4B invented details.
+  {
+    id: 'gemma-4-e4b',
+    name: 'Gemma 4 E4B',
+    use: 'summary',
+    context: 16384,
+    sizeText: '4.6 GB',
+    description: "Google's small general model. Sound summaries, now and then a date left out; usable without a graphics card.",
+    license: 'Apache-2.0',
+    page: 'https://huggingface.co/google/gemma-4-E4B-it',
+    prompt: 'chat',
+    file: { name: 'gemma-4-E4B-it-Q4_0.gguf', size: 4590807392, sha256: 'a555b900214b477d8880e7832e0b8925e139b0159640036b09fe472b6f2097f2', url: 'https://huggingface.co/ggml-org/gemma-4-E4B-it-GGUF/resolve/main/gemma-4-E4B-it-Q4_0.gguf' },
+  },
+  {
+    id: 'gemma-4-12b',
+    name: 'Gemma 4 12B',
+    use: 'summary',
+    context: 16384,
+    sizeText: '7.2 GB',
+    description: "Google's mid-size general model. Complete and accurate summaries; wants a graphics card with 12 GB, takes minutes without one.",
+    license: 'Apache-2.0',
+    page: 'https://huggingface.co/google/gemma-4-12B-it',
+    prompt: 'chat',
+    file: { name: 'gemma-4-12B-it-Q4_0.gguf', size: 7219673216, sha256: '3712b9bd32cae83a22f67ee7a4466d8d7a4f21646ac8a07d19bf9418e8767a70', url: 'https://huggingface.co/ggml-org/gemma-4-12B-it-GGUF/resolve/main/gemma-4-12B-it-Q4_0.gguf' },
+  },
+  {
+    id: 'qwen3.8-27b',
+    name: 'Qwen3.8 27B',
+    use: 'summary',
+    context: 16384,
+    sizeText: '19.4 GB',
+    description: "Alibaba's large general model. The most complete summaries; only for a graphics card with 24 GB or more.",
+    license: 'Apache-2.0',
+    page: 'https://huggingface.co/Qwen/Qwen3.8-27B',
+    prompt: 'chat',
+    file: { name: 'Qwen3.8-27B-Q4_K_M.gguf', size: 19403678976, sha256: '53c76c79094c8f908c185c12a7b341454be014f18bf43f140c4589890657c8cb', url: 'https://huggingface.co/ggml-org/Qwen3.8-27B-GGUF/resolve/main/Qwen3.8-27B-Q4_K_M.gguf' },
+  },
 ];
 
 const byId = (id) => LLM_MODELS.find((m) => m.id === id);
@@ -77,7 +116,7 @@ function isInstalled(root, def) {
 }
 
 function list(root) {
-  return LLM_MODELS.map((m) => ({ id: m.id, name: m.name, sizeText: m.sizeText, license: m.license, description: m.description, page: m.page, installed: isInstalled(root, m) }));
+  return LLM_MODELS.map((m) => ({ id: m.id, name: m.name, sizeText: m.sizeText, license: m.license, description: m.description, page: m.page, use: m.use || 'translate', installed: isInstalled(root, m) }));
 }
 
 // Downloads the server's archive, checks it and unpacks what the server needs into dir.
@@ -154,7 +193,7 @@ async function launch(root, def, kind) {
   const key = crypto.randomBytes(24).toString('hex');
   // speech recognition needs the processor too: leave it half of the cores
   const threads = Math.max(2, Math.min(8, Math.floor(os.cpus().length / 2)));
-  const args = ['-m', modelPath(root, def), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '-c', '4096', '--parallel', '1', '--no-webui', '-t', String(threads), ...(kind === 'gpu' ? ['-ngl', '99'] : ['-ngl', '0', '--device', 'none'])];
+  const args = ['-m', modelPath(root, def), '--host', '127.0.0.1', '--port', String(port), '--api-key', key, '-c', String(def.context || 4096), '--parallel', '1', '--no-webui', '-t', String(threads), ...(kind === 'gpu' ? ['-ngl', '99'] : ['-ngl', '0', '--device', 'none'])];
   const child = spawn(serverExe(root), args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let tail = '';
   child.stderr.on('data', (d) => (tail = (tail + d).slice(-2000)));

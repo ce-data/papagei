@@ -31,6 +31,17 @@
   .hint { grid-column:1 / -1; color:var(--muted); font-size:12px; min-height:16px; }
   .row select { flex:1; min-width:0; }
   #transcript { flex:1; margin:8px 18px; padding:12px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  #summaryPane { flex:1; margin:8px 18px; padding:12px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  #summaryPane[hidden], #transcript[hidden] { display:none; }
+  .summarybar { display:flex; align-items:center; gap:12px; margin-bottom:8px; color:var(--muted); font-size:13px; }
+  #summaryView h2 { font-size:17px; margin:14px 0 6px; }
+  #summaryView h3 { font-size:15px; margin:14px 0 4px; color:var(--accent); }
+  #summaryView p { margin:0 0 8px; line-height:1.45; }
+  #summaryView ul { margin:0 0 8px; padding-left:22px; line-height:1.45; }
+  .viewtabs { display:flex; gap:4px; padding:4px 18px 0; }
+  .viewtabs[hidden] { display:none; }
+  .viewtabs button { border:none; border-bottom:3px solid transparent; border-radius:6px 6px 0 0; background:transparent; color:var(--muted); padding:5px 12px; }
+  .viewtabs button.active { color:var(--text); border-bottom-color:var(--accent); font-weight:600; }
   .seg { margin-bottom:10px; }
   .seg .who { color:var(--accent); font-weight:600; font-size:12px; }
   .seg .interim { color:var(--muted); }
@@ -48,8 +59,10 @@
   fieldset label { min-width:0; }
   fieldset select, fieldset input[type=text], fieldset input[type=password] { min-width:0; max-width:100%; }
   .hint a { color:var(--accent); }
-  #accountDialog { width:480px; max-width:92vw; }
-  #accountDialog button { white-space:nowrap; }
+  #accountDialog, #contentDialog, #setupDialog { width:480px; max-width:92vw; }
+  #accountDialog button, #contentDialog button { white-space:nowrap; }
+  textarea { width:100%; box-sizing:border-box; resize:vertical; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:12px/1.45 Consolas,monospace; }
+  .promptline button { padding:2px 9px; font-size:12px; margin-left:6px; }
   .span2 button { align-self:flex-start; }
   .accounts { grid-column:1 / -1; color:var(--muted); font-size:13px; }
   .account { display:flex; align-items:center; gap:12px; padding:3px 0; color:var(--text); }
@@ -83,7 +96,7 @@
   #components td { padding:3px 10px 3px 0; vertical-align:top; }
   #components a { color:var(--accent); cursor:pointer; text-decoration:underline; }
   .live span { white-space:nowrap; }
-  .live { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) 160px; gap:8px 14px; padding:4px 18px 2px; align-items:end; }
+  .live { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) 110px; gap:8px 14px; padding:4px 18px 2px; align-items:end; }
   .live select, .live input { width:100%; }
   dialog { border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); padding:18px 20px; width:340px; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
@@ -108,6 +121,9 @@
   <label><span data-i18n="videoShows"></span>
     <select id="layout"><option value="original" data-i18n="layoutOriginal"></option><option value="translation" data-i18n="layoutTranslation"></option><option value="side" data-i18n="layoutSide"></option><option value="both" data-i18n="layoutBoth"></option></select>
   </label>
+  <label><span data-i18n="translateTo"></span>
+    <select id="targetLanguageMain"></select>
+  </label>
   <label><span data-i18n="output"></span>
     <select id="videoOutput"><option value="screen" data-i18n="outputScreen"></option><option value="camera" data-i18n="outputCamera"></option><option value="both" data-i18n="outputBoth"></option><option value="none" data-i18n="outputNone"></option></select>
   </label>
@@ -118,7 +134,12 @@
     <input id="fontSize" type="number" min="14" max="72" step="2">
   </label>
 </div>
+<nav id="viewTabs" class="viewtabs" hidden><button data-view="transcript" class="active" data-i18n="contentTranscript"></button><button data-view="summary" data-i18n="contentSummary"></button></nav>
 <div id="transcript"></div>
+<div id="summaryPane" hidden>
+  <div class="summarybar"><button id="summaryMake"></button><span id="summaryStatus"></span></div>
+  <div id="summaryView"></div>
+</div>
 <footer><span id="log"></span><span id="version"></span><button id="copy" data-i18n="copyTranscript"></button><button id="send" data-i18n="sendToChat"></button><button id="save" data-i18n="saveTranscript"></button></footer>
 </section>
 <section id="settingsView" hidden>
@@ -127,6 +148,7 @@
   <button data-tab="general" data-i18n="tabGeneral"></button>
   <button data-tab="speech" data-i18n="speechRecognition"></button>
   <button data-tab="translation" data-i18n="translation"></button>
+  <button data-tab="summary" data-i18n="tabSummary"></button>
   <button data-tab="about" data-i18n="tabAbout"></button>
 </nav>
 <div class="scroll">
@@ -169,7 +191,9 @@
   <label><span data-i18n="chatFormat"></span>
     <select id="chatFormat"><option value="md">Markdown (.md)</option><option value="txt">Text (.txt)</option></select>
   </label>
-  <label class="check span2"><input id="chatAuto" type="checkbox"> <span data-i18n="chatAuto"></span></label>
+  <label class="check span2"><input id="chatAuto" type="checkbox"> <span data-i18n="chatAuto"></span>
+    <select id="chatAutoContent"><option value="transcript" data-i18n="contentTranscript"></option><option value="summary" data-i18n="contentSummary"></option><option value="both" data-i18n="contentBoth"></option></select>
+  </label>
   <div class="hint" data-i18n="chatHint"></div>
 </fieldset>
 <fieldset data-tab="speech">
@@ -233,6 +257,43 @@
   </div>
   <div id="llmInfo" class="hint"><span id="llmState"></span> <a id="llmPage" href="#"></a><br><span id="llmHint"></span></div>
 </fieldset>
+<fieldset data-tab="summary">
+  <legend data-i18n="tabSummary"></legend>
+  <label class="check span2"><input id="summary" type="checkbox"> <span data-i18n="summaryOn"></span>
+    <select id="summaryLanguage"><option value="" data-i18n="summaryLanguageAuto"></option><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
+  </label>
+  <label class="check span2"><input id="summaryAuto" type="checkbox"> <span data-i18n="summaryAuto"></span></label>
+  <div class="hint" data-i18n="summaryHint"></div>
+</fieldset>
+<fieldset class="wide" data-tab="summary">
+  <legend data-i18n="sectionProvider"></legend>
+  <div class="grid top">
+    <label><span data-i18n="provider"></span>
+      <select id="summaryProvider"><option value="builtin" data-i18n="providerBuiltin"></option><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
+    </label>
+    <label><span data-i18n="apiKey"></span>
+      <span class="withbutton"><input id="summaryKey" type="password"><button id="summaryKeyOk" type="button" data-i18n="loadModels"></button></span>
+    </label>
+    <label><span data-i18n="serviceUrl"></span>
+      <input id="summaryBaseUrl" type="text">
+    </label>
+  </div>
+  <div class="modelbox"><table id="summaryList" class="models"></table></div>
+  <div class="grid">
+    <label><span data-i18n="model"></span>
+      <select id="summaryModelSelect"></select>
+    </label>
+    <label><span data-i18n="modelName"></span>
+      <input id="summaryModel" type="text">
+    </label>
+  </div>
+  <div class="hint"><span id="summaryState"></span> <a id="summaryPage" href="#"></a><br><span id="summaryModelHint"></span></div>
+</fieldset>
+<fieldset class="wide" data-tab="summary">
+  <legend data-i18n="summaryPromptTitle"></legend>
+  <textarea id="summaryPrompt" rows="10" spellcheck="false"></textarea>
+  <div class="hint promptline"><span id="summaryPromptHint"></span> <button id="summaryPromptReset" type="button" data-i18n="summaryPromptReset"></button></div>
+</fieldset>
 <fieldset class="wide" data-tab="about">
   <legend>Papagei</legend>
   <div id="about"></div>
@@ -251,6 +312,20 @@
     <p id="passwordHint"></p>
     <input id="roomPassword" type="password" autocomplete="off">
     <div class="buttons"><button type="button" id="passwordCancel" data-i18n="cancel"></button><button value="ok" class="primary" data-i18n="join"></button></div>
+  </form>
+</dialog>
+<dialog id="setupDialog">
+  <form method="dialog">
+    <h3 data-i18n="setupTitle"></h3>
+    <p id="setupText"></p>
+    <div class="buttons"><button type="button" id="setupCancel" data-i18n="cancel"></button><button type="button" id="setupOpen" data-i18n="setupOpen"></button></div>
+  </form>
+</dialog>
+<dialog id="contentDialog">
+  <form method="dialog">
+    <h3 data-i18n="contentTitle"></h3>
+    <p data-i18n="contentText"></p>
+    <div class="buttons"><button type="button" data-content="" data-i18n="cancel"></button><button type="button" data-content="transcript" data-i18n="contentTranscript"></button><button type="button" data-content="summary" data-i18n="contentSummary"></button><button type="button" data-content="both" class="primary" data-i18n="contentBoth"></button></div>
   </form>
 </dialog>
 <dialog id="accountDialog">

@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'localEngine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'localEngine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive', 'summaryProvider', 'summaryBaseUrl', 'summaryModel', 'summaryLanguage', 'chatAutoContent'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -12,6 +12,8 @@ const PROVIDERS = {
   local: { url: 'http://localhost:11434/v1', model: '' },
   builtin: { url: '', model: 'hy-mt3-1.8b' },
 };
+// for the summary the same services, with the model Papagei runs itself for summaries
+const SUMMARY_PROVIDERS = { ...PROVIDERS, builtin: { url: '', model: 'gemma-4-e4b' } };
 let current = null;
 let strings = {};
 const t = (key, vars = {}) => (strings[key] || key).replace(/\{(\w+)\}/g, (_m, n) => (n in vars ? vars[n] : ''));
@@ -45,11 +47,24 @@ function render(state) {
   $('apiKey').closest('label').hidden = !speechCloud;
   $('cloudBaseUrl').closest('label').hidden = !(speechCloud && state.settings.cloudProvider === 'custom');
   $('cloudModel').closest('.grid').hidden = !speechCloud;
-  const provider = state.settings.translateProvider;
-  $('translateKey').placeholder = state.settings.hasTranslateKey ? t('keySaved') : t('keyMissing');
-  $('translateKey').closest('label').hidden = ['builtin', 'local'].includes(provider);
-  $('translateBaseUrl').closest('label').hidden = !['local', 'custom'].includes(provider);
-  $('translateModel').closest('.grid').hidden = provider === 'builtin';
+  // the target language also on the main screen; without translation set up there is nothing to choose
+  const main = $('targetLanguageMain');
+  main.textContent = '';
+  main.append(Object.assign(document.createElement('option'), { value: '', textContent: t('translateNone') }));
+  for (const o of $('targetLanguage').options) main.append(o.cloneNode(true));
+  main.value = state.settings.translate ? state.settings.targetLanguage : '';
+  main.disabled = !state.settings.translateReady;
+  main.title = state.settings.translateReady ? '' : t('translateOffHint');
+  $('summary').checked = state.settings.summary;
+  $('summaryAuto').checked = state.settings.summaryAuto;
+  // what is posted automatically is only a question once there is a summary
+  $('chatAutoContent').hidden = !state.settings.summary;
+  $('viewTabs').hidden = !state.settings.summary;
+  if (!state.settings.summary) showView('transcript');
+  renderSummary(state.summary);
+  $('summaryPrompt').value = state.settings.summaryPrompt || state.summaryPromptDefault || '';
+  // the placeholders are named literally in this hint
+  $('summaryPromptHint').textContent = t('summaryPromptHint', { language: '{language}', transcript: '{transcript}' });
   $('start').disabled = state.running;
   $('stop').disabled = !state.running;
   renderModels();
@@ -133,9 +148,7 @@ const downloading = (info, run) => async (id) => {
 
 // What the chosen cloud services offer, asked with the stored key, and what to say about it.
 let speechIds = [];
-let llmIds = [];
 let speechStatus = '';
-let llmStatus = '';
 
 // A service's models as a dropdown. Its last entry opens the name field, for a model that is not on the list;
 // without a list only the name field is there.
@@ -152,7 +165,7 @@ function modelSelect(selectId, inputId, ids) {
   select.closest('label').hidden = !ids.length;
   input.closest('label').hidden = known;
 }
-for (const [selectId, inputId] of [['cloudModelSelect', 'cloudModel'], ['translateModelSelect', 'translateModel']]) {
+for (const [selectId, inputId] of [['cloudModelSelect', 'cloudModel'], ['translateModelSelect', 'translateModel'], ['summaryModelSelect', 'summaryModel']]) {
   $(selectId).addEventListener('change', () => {
     if ($(selectId).value === OTHER) {
       typing.add(selectId);
@@ -203,65 +216,85 @@ function renderModels() {
   $('modelInfo').textContent = m ? `${m.name}: ${m.description}` : '';
 }
 
-// Translation models: the same list, for the models Papagei runs itself or for those of the chosen service.
-function renderLlm() {
+// Translation and summary each have a provider, a key, an address and a model, shown the same way: the models
+// Papagei runs itself as a list with download buttons, those of a service as a dropdown.
+const LLM = {
+  translate: { use: 'translate', provider: 'translateProvider', key: 'translateKey', hasKey: 'hasTranslateKey', url: 'translateBaseUrl', model: 'translateModel', select: 'translateModelSelect', list: 'llmList', state: 'llmState', page: 'llmPage', hint: 'llmHint', localHint: 'llmHint', cloudHint: 'translateCloudHint', ids: [], status: '' },
+  summary: { use: 'summary', provider: 'summaryProvider', key: 'summaryKey', hasKey: 'hasSummaryKey', url: 'summaryBaseUrl', model: 'summaryModel', select: 'summaryModelSelect', list: 'summaryList', state: 'summaryState', page: 'summaryPage', hint: 'summaryModelHint', localHint: 'summaryLocalHint', cloudHint: 'summaryCloudHint', ids: [], status: '' },
+};
+function renderLlmSection(c) {
   const s = current.settings;
-  const builtin = s.translateProvider === 'builtin';
-  const local = current.llmModels || [];
-  const m = builtin ? local.find((x) => x.id === s.translateModel) : null;
-  $('llmList').closest('.modelbox').hidden = !builtin;
+  const provider = s[c.provider];
+  const builtin = provider === 'builtin';
+  $(c.key).placeholder = s[c.hasKey] ? t('keySaved') : t('keyMissing');
+  $(c.key).closest('label').hidden = ['builtin', 'local'].includes(provider);
+  $(c.url).closest('label').hidden = !['local', 'custom'].includes(provider);
+  $(c.model).closest('.grid').hidden = builtin;
+  const local = (current.llmModels || []).filter((x) => (x.use || 'translate') === c.use);
+  const m = builtin ? local.find((x) => x.id === s[c.model]) : null;
+  $(c.list).closest('.modelbox').hidden = !builtin;
   if (builtin) {
     const row = (x) => ({ ...x, cells: [x.sizeText, x.license] });
-    modelTable($('llmList'), {
+    modelTable($(c.list), {
       head: ['colSize', 'colLicense'],
       groups: [
         ['groupInstalled', local.filter((x) => x.installed).map(row)],
         ['groupAvailable', local.filter((x) => !x.installed).map(row)],
       ],
-      chosen: s.translateModel,
+      chosen: s[c.model],
       onPick: (id) => {
-        $('translateModel').value = id;
+        $(c.model).value = id;
         save();
       },
-      onDownload: downloading($('llmState'), (id) => window.api.llmDownload(id)),
+      onDownload: downloading($(c.state), (id) => window.api.llmDownload(id)),
     });
-  } else modelSelect('translateModelSelect', 'translateModel', llmIds);
-  $('llmState').textContent = m ? `${m.name}: ${m.description}` : builtin ? '' : llmStatus;
-  $('llmPage').textContent = m ? t('llmPage') : '';
-  $('llmPage').onclick = (e) => {
+  } else modelSelect(c.select, c.model, c.ids);
+  $(c.state).textContent = m ? `${m.name}: ${m.description}` : builtin ? '' : c.status;
+  $(c.page).textContent = m ? t('llmPage') : '';
+  $(c.page).onclick = (e) => {
     e.preventDefault();
     if (m) window.api.openLink(m.page);
   };
-  $('llmHint').textContent = builtin ? t('llmHint') : ['local', 'custom'].includes(s.translateProvider) ? '' : t('translateCloudHint');
+  $(c.hint).textContent = builtin ? t(c.localHint) : ['local', 'custom'].includes(provider) ? '' : t(c.cloudHint);
 }
+const renderLlm = () => Object.values(LLM).forEach(renderLlmSection);
 
 // Asks the chosen services for their models and says how that went.
 async function refreshModelLists() {
   const s = current.settings;
   const speech = s.engine === 'cloud';
-  const llm = s.translateProvider !== 'builtin';
   const status = (r) => (r.error ? t('modelsError', { error: r.error }) : r.ids.length ? t('modelsFound', { count: r.ids.length }) : t('modelsNone'));
+  const none = { ids: [] };
+  const asked = { translate: s.translateProvider !== 'builtin', summary: s.summaryProvider !== 'builtin' };
   speechStatus = speech ? t('modelsLoading') : '';
-  llmStatus = llm ? t('modelsLoading') : '';
+  for (const [name, c] of Object.entries(LLM)) c.status = asked[name] ? t('modelsLoading') : '';
   renderModels();
   renderLlm();
-  const none = { ids: [] };
-  const [a, b] = await Promise.all([speech ? window.api.speechModels() : none, llm ? window.api.llmModels() : none]);
+  const [a, b, d] = await Promise.all([speech ? window.api.speechModels() : none, asked.translate ? window.api.llmModels() : none, asked.summary ? window.api.summaryModels() : none]);
   speechIds = a.ids;
-  llmIds = b.ids;
   speechStatus = speech ? status(a) : '';
-  llmStatus = llm ? status(b) : '';
+  for (const [name, r] of [['translate', b], ['summary', d]]) Object.assign(LLM[name], { ids: r.ids, status: asked[name] ? status(r) : '' });
   renderModels();
   renderLlm();
 }
 // confirms a typed key: stores it and fetches the model list with it
-for (const id of ['apiKeyOk', 'translateKeyOk']) $(id).addEventListener('click', save);
+for (const id of ['apiKeyOk', 'translateKeyOk', 'summaryKeyOk']) $(id).addEventListener('click', save);
+
+$('targetLanguageMain').addEventListener('change', () => {
+  const lang = $('targetLanguageMain').value; // '' = no translation
+  $('translate').checked = !!lang;
+  if (lang) $('targetLanguage').value = lang;
+  save();
+});
 
 async function save() {
-  const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
+  const prompt = $('summaryPrompt').value.trim();
+  const patch = { summary: $('summary').checked, summaryAuto: $('summaryAuto').checked, summaryPrompt: prompt === (current.summaryPromptDefault || '').trim() ? '' : prompt, translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
   for (const f of fields) patch[f] = $(f).value;
   if ($('apiKey').value) patch.apiKey = $('apiKey').value;
   if ($('translateKey').value) patch.translateKey = $('translateKey').value;
+  if ($('summaryKey').value) patch.summaryKey = $('summaryKey').value;
+  $('summaryKey').value = '';
   $('apiKey').value = '';
   $('translateKey').value = '';
   render(await window.api.save(patch));
@@ -289,11 +322,66 @@ $('translateProvider').addEventListener('change', () => {
     $('translateModel').value = preset.model;
   }
 });
-for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey', 'chatAuto']) $(id).addEventListener('change', save);
+$('summaryProvider').addEventListener('change', () => {
+  const provider = $('summaryProvider').value;
+  const preset = (current.settings.summaryChoices || {})[provider] || SUMMARY_PROVIDERS[provider] || { url: '', model: '' };
+  $('summaryBaseUrl').value = preset.url;
+  $('summaryModel').value = preset.model;
+});
+$('summaryPromptReset').addEventListener('click', () => {
+  $('summaryPrompt').value = current.summaryPromptDefault || '';
+  save();
+});
+for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey', 'translateKey', 'chatAuto', 'summary', 'summaryAuto', 'summaryKey', 'summaryPrompt']) $(id).addEventListener('change', save);
+
+// With the summary switched on, copying, saving and posting first ask what is meant: 'transcript', 'summary'
+// or 'both'; null = cancelled. Making the summary can take a while, so the button stays off meanwhile.
+function chooseContent() {
+  if (!current.settings.summary) return Promise.resolve('transcript');
+  const dialog = $('contentDialog');
+  return new Promise((resolve) => {
+    let answer = null;
+    const pick = (e) => {
+      answer = e.currentTarget.dataset.content || null;
+      dialog.close();
+    };
+    const buttons = [...dialog.querySelectorAll('button[data-content]')];
+    for (const b of buttons) b.addEventListener('click', pick);
+    dialog.addEventListener('close', () => {
+      for (const b of buttons) b.removeEventListener('click', pick);
+      resolve(answer);
+    }, { once: true });
+    dialog.showModal();
+  });
+}
+async function withContent(button, run) {
+  const what = await chooseContent();
+  if (!what) return;
+  button.disabled = true;
+  try {
+    await run(what);
+  } finally {
+    button.disabled = false;
+  }
+}
 
 $('start').addEventListener('click', async () => {
   try {
     await save();
+    // nothing joins while the speech model (or the translation) is not set up: say what to do instead
+    const problem = await window.api.setupProblem();
+    if (problem) {
+      $('setupText').textContent = problem.message;
+      $('setupOpen').onclick = () => {
+        $('setupDialog').close();
+        $('mainView').hidden = true;
+        $('settingsView').hidden = false;
+        showTab(problem.tab);
+      };
+      $('setupCancel').onclick = () => $('setupDialog').close();
+      $('setupDialog').showModal();
+      return;
+    }
     $('start').disabled = true;
     render(await window.api.start($('url').value));
   } catch (e) {
@@ -302,13 +390,13 @@ $('start').addEventListener('click', async () => {
   }
 });
 $('stop').addEventListener('click', async () => render(await window.api.stop()));
-$('save').addEventListener('click', () => window.api.saveTranscript());
+$('save').addEventListener('click', () => withContent($('save'), (what) => window.api.saveTranscript(what)));
 // the ce-data logo leads to the website, in the user's browser
 $('cedataLink').addEventListener('click', (e) => {
   e.preventDefault();
   window.api.openLink('https://ce-data.de/');
 });
-$('copy').addEventListener('click', () => window.api.copyTranscript());
+$('copy').addEventListener('click', () => withContent($('copy'), (what) => window.api.copyTranscript(what)));
 // the stored Nextcloud accounts, one per server
 function renderAccounts() {
   const box = $('ncAccounts');
@@ -352,25 +440,24 @@ $('ncLogin').addEventListener('click', async () => {
   $('ncLogin').textContent = t('ncLogin');
   $('ncLoginState').textContent = res.message;
 });
-$('send').addEventListener('click', async () => {
-  $('send').disabled = true;
-  try {
-    const res = await window.api.sendTranscript();
+let sendWhat = 'transcript'; // what the account dialog's choices go on with
+$('send').addEventListener('click', () =>
+  withContent($('send'), async (what) => {
+    sendWhat = what;
+    const res = await window.api.sendTranscript(what);
     if (res.needAccount) {
       accountServer = res.server;
       $('accountTitle').textContent = t('accountTitle', { server: res.host });
       $('accountDialog').showModal();
     }
-  } finally {
-    $('send').disabled = false;
-  }
-});
+  })
+);
 // no Nextcloud account for the server of this call: sign in now, or paste by hand in the browser
 let accountServer = '';
 $('accountCancel').addEventListener('click', () => $('accountDialog').close());
 $('accountBrowser').addEventListener('click', () => {
   $('accountDialog').close();
-  window.api.openChat();
+  window.api.openChat(sendWhat);
 });
 $('accountSignIn').addEventListener('click', async () => {
   $('accountDialog').close();
@@ -378,7 +465,7 @@ $('accountSignIn').addEventListener('click', async () => {
   const res = await window.api.ncLogin(accountServer);
   if (res.state) render(res.state);
   $('log').textContent = res.message;
-  if (res.ok) await window.api.sendTranscript();
+  if (res.ok) await window.api.sendTranscript(sendWhat);
 });
 // the room is password-protected: ask, hand the answer to the bot (empty = cancel, the bot leaves)
 window.api.on('ui:passwordNeeded', ({ wrong }) => {
@@ -401,6 +488,49 @@ window.api.on('ui:progress', (p) => {
   $('log').textContent = text;
   if (busyInfo) busyInfo.textContent = text;
 });
+// Main screen: the transcript and, with the summary switched on, the summary on a tab of its own.
+function showView(name) {
+  for (const b of document.querySelectorAll('.viewtabs button')) b.classList.toggle('active', b.dataset.view === name);
+  $('transcript').hidden = name !== 'transcript';
+  $('summaryPane').hidden = name !== 'summary';
+}
+for (const b of document.querySelectorAll('.viewtabs button')) b.addEventListener('click', () => showView(b.dataset.view));
+
+// The little Markdown a summary uses (headings, bullets, bold), built from text nodes only.
+function markdownInto(box, text) {
+  box.textContent = '';
+  const inline = (el, line) => {
+    for (const [i, piece] of line.split('**').entries()) {
+      if (!piece) continue;
+      if (i % 2) el.append(Object.assign(document.createElement('strong'), { textContent: piece }));
+      else el.append(piece);
+    }
+    return el;
+  };
+  let list = null;
+  for (const raw of String(text || '').split('\n')) {
+    const line = raw.trim();
+    const heading = line.match(/^(#{1,4})\s+(.*)$/);
+    const bullet = line.match(/^(?:[*+-]|\d+[.)])\s+(.*)$/);
+    if (bullet) {
+      if (!list) box.append((list = document.createElement('ul')));
+      list.append(inline(document.createElement('li'), bullet[1]));
+      continue;
+    }
+    list = null;
+    if (!line || /^-{3,}$/.test(line)) continue;
+    box.append(inline(document.createElement(heading ? (heading[1].length === 1 ? 'h2' : 'h3') : 'p'), heading ? heading[2] : line));
+  }
+}
+function renderSummary(sum = {}) {
+  $('summaryMake').textContent = t(sum.text ? 'summaryRemake' : 'summaryMake');
+  $('summaryMake').disabled = !!sum.busy;
+  $('summaryStatus').textContent = sum.busy ? t('statusSummarizing') : sum.error || (sum.text ? '' : t('summaryEmpty'));
+  markdownInto($('summaryView'), sum.text);
+}
+$('summaryMake').addEventListener('click', async () => renderSummary(await window.api.makeSummary()));
+window.api.on('ui:summary', renderSummary);
+
 window.api.on('ui:segments', (segments) => {
   const box = $('transcript');
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;

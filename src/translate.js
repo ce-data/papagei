@@ -121,4 +121,4 @@ async function listModels(provider, baseUrl, apiKey, kind = 'chat') {
   return ids.filter((id) => !/whisper|tts|chatterbox|embed|rerank/i.test(id)).sort();
 }
 
-module.exports = { Translator, AnthropicTranslator, createTranslator, LANGUAGE_NAMES, listModels };
+module.exports = { Translator, AnthropicTranslator, createTranslator, LANGUAGE_NAMES, listModels, anthropicClient };

@@ -77,6 +77,18 @@ only the model is downloaded on demand, checksum pinned too. Windows x64 only fo
 (5.1 GB, best wording, wants a graphics card), TranslateGemma 4B (2.5 GB). With a graphics card a sentence takes
 about 0.1 s, on the processor alone 0.8 to 2.2 s (measured on a fast desktop).
 
+## Summary of a call
+
+*Settings > Summary* switches it on: provider and model as for translation (a model Papagei runs itself, or a
+cloud service), the language, and the instructions the model gets (`src/summary.js` holds the default; `{language}`
+and `{transcript}` are placeholders). The summary shows on its own tab of the main screen, made automatically when
+the call ends or by the button there; copying, saving and posting then ask for transcript, summary or both.
+It lists the participants (from the call's participant list and the conversation), a short summary, decisions,
+tasks and open questions. A long call is summarised in parts that are merged afterwards.
+
+Models Papagei can run itself for this: Gemma 4 E4B (default, 4.6 GB, also without a graphics card), Gemma 4 12B
+(7.2 GB, graphics card with 12 GB), Qwen3.8 27B (19.4 GB, graphics card with 24 GB).
+
 ## Run
 
 ```bash

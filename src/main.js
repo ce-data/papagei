@@ -9,6 +9,7 @@ const models = require('./models');
 const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
+const { summarize, DEFAULT_PROMPT } = require('./summary');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 const { uploadToChat, startLogin } = require('./talk-chat');
 const { copyFile } = require('./clipboard-file');
@@ -34,6 +35,16 @@ const DEFAULTS = {
   cloudKeysEnc: {}, // one stored key per cloud speech provider
   cloudChoices: {}, // per cloud speech provider the address and model used last: { url, model }
   translateChoices: {}, // the same per translation provider
+  summary: false, // offer a summary of the call next to the transcript
+  summaryAuto: true, // make it when the call ends, without being asked
+  summaryProvider: 'builtin', // builtin | tensorx | anthropic | openai | local | custom
+  summaryBaseUrl: '',
+  summaryModel: 'gemma-4-e4b',
+  summaryLanguage: '', // '' = the language of the call
+  summaryPrompt: '', // '' = the default instructions (summary.js)
+  summaryKeysEnc: {}, // one stored key per provider; a provider without one uses its translation key
+  summaryChoices: {},
+  chatAutoContent: 'both', // what goes to the chat at the end of a call when a summary is on: transcript | summary | both
   cloudBaseUrl: 'https://api.tensorx.ai/v1',
   cloudModel: 'Systran/faster-whisper-large-v3',
   translate: false,
@@ -144,6 +155,12 @@ function apiKey() {
 }
 
 // key of the translation service; each service only ever gets its own key, a local one gets none
+function summaryKey() {
+  const p = settings.summaryProvider;
+  if (p === 'local' || p === 'builtin') return '';
+  return process.env.PAPAGEI_SUMMARY_KEY || (p === 'tensorx' && process.env.PAPAGEI_API_KEY) || decrypt((settings.summaryKeysEnc || {})[p]) || (p !== 'custom' && decrypt((settings.translateKeysEnc || {})[p])) || '';
+}
+
 function translateKey() {
   const p = settings.translateProvider;
   if (p === 'local') return '';
@@ -172,8 +189,8 @@ function setNcAccount(server, user, password) {
 }
 
 function publicSettings() {
-  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, ncAccounts, ...rest } = settings;
-  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey(), ncAccounts: (ncAccounts || []).map((a) => ({ host: hostOf(a.server), user: a.user })) };
+  const { apiKeyEnc, cloudKeysEnc, translateKeysEnc, summaryKeysEnc, ncAccounts, ...rest } = settings;
+  return { ...rest, hasApiKey: !!apiKey(), hasTranslateKey: !!translateKey(), hasSummaryKey: !!summaryKey(), translateReady: !translateProblem(), ncAccounts: (ncAccounts || []).map((a) => ({ host: hostOf(a.server), user: a.user })) };
 }
 
 function toUi(channel, payload) {
@@ -380,8 +397,37 @@ async function prepareDirect(ses, target) {
   }
 }
 
+// What is still missing before a call can start: null, or { message, tab } with the settings tab that fixes it.
+// Asked before anything joins, so that the room never sees a bot that cannot transcribe.
+function setupProblem() {
+  const keyed = (p) => ['tensorx', 'openai', 'anthropic'].includes(p);
+  if (settings.engine === 'cloud') {
+    if (keyed(settings.cloudProvider) && !apiKey()) return { tab: 'speech', message: t('setupSpeechKey') };
+    if (!keyed(settings.cloudProvider) && !settings.cloudBaseUrl) return { tab: 'speech', message: t('setupSpeechAddress') };
+    if (!settings.cloudModel) return { tab: 'speech', message: t('setupSpeechCloudModel') };
+  } else {
+    let def = null;
+    try { def = models.withId(settings.engine); } catch { /* unknown id */ }
+    if (!def || !models.isInstalled(modelsRoot, def)) return { tab: 'speech', message: t('setupSpeechModel') };
+  }
+  return settings.translate ? translateProblem() : null;
+}
+// The same for translation alone, whether it is switched on or not: is there a model that could do it?
+function translateProblem() {
+  const p = settings.translateProvider;
+  if (p === 'builtin') {
+    const def = localLlm.LLM_MODELS.find((m) => m.id === settings.translateModel);
+    return def && localLlm.isInstalled(modelsRoot, def) ? null : { tab: 'translation', message: t('setupTranslateModel') };
+  }
+  if (['tensorx', 'openai', 'anthropic'].includes(p) && !translateKey()) return { tab: 'translation', message: t('setupTranslateKey') };
+  if (!settings.translateModel) return { tab: 'translation', message: t('setupTranslateModel') };
+  return null;
+}
+
 async function startCall(rawUrl, password = '', { web = false } = {}) {
   if (call || starting) throw new Error(t('errorRunning'));
+  const problem = setupProblem();
+  if (problem) throw new Error(problem.message);
   const url = callUrl(rawUrl);
   starting = true;
   try {
@@ -392,6 +438,10 @@ async function startCall(rawUrl, password = '', { web = false } = {}) {
 }
 
 async function openCall(url, password, web) {
+  // a new call: the summary of the one before is gone with its transcript
+  lastSummary = null;
+  summaryError = '';
+  pushSummary();
   roomPassword = password || process.env.PAPAGEI_ROOM_PASSWORD || '';
   roomHost = new URL(url).host;
   log(t('statusLoading', { model: settings.engine }));
@@ -574,14 +624,21 @@ async function endCall() {
   if (ending.llm) ending.llm.stop();
   lastSegments = ending.segments.map((s) => ({ ...s, speaker: ending.names.get(s.key) || ending.anon.get(s.key) || s.key }));
   lastUrl = ending.url;
+  lastParticipants = participantsOf(ending);
   log(t('statusEnded'));
   toUi('ui:state', state());
-  if (settings.chatAuto && lastSegments.some((x) => x.final)) await sendTranscript().catch((e) => log(e.message));
+  if (!lastSegments.some((x) => x.final)) return;
+  // the summary appears on its tab by itself; posting waits for it where it is part of what is posted
+  if (settings.summary && settings.summaryAuto) makeSummary().catch((e) => log(e.message));
+  if (settings.chatAuto) await sendTranscript(settings.chatAutoContent).catch((e) => log(e.message));
 }
 
 let lastSegments = [];
 
 let lastUrl = '';
+// the names the call's participant list gave, the bot itself left out
+let lastParticipants = [];
+const participantsOf = (c) => [...new Set([...c.names.values()].map((n) => String(n).trim()).filter((n) => n && n !== settings.botName))];
 
 const clock = (time) => new Date(time).toLocaleTimeString('de-DE');
 const stamp = () => {
@@ -620,7 +677,96 @@ function transcriptMarkdown(segments) {
 const transcriptAs = (format, segments) => (format === 'md' ? transcriptMarkdown(segments) : transcriptText(segments));
 
 // Posts the transcript as a file into the chat of the room of the current (or last) call.
-async function sendTranscript() {
+// The call as plain text for the summary model: one paragraph per speaker turn, originals only.
+function transcriptForSummary(segments) {
+  const turns = [];
+  for (const s of segments) {
+    const last = turns[turns.length - 1];
+    if (last && last.speaker === s.speaker) last.text += ' ' + s.text;
+    else turns.push({ speaker: s.speaker, text: s.text });
+  }
+  return turns.map((x) => `${x.speaker}: ${x.text}`).join('\n\n');
+}
+
+// The summary of the transcript as it stands, made by the model chosen in the settings. Kept until the
+// transcript or the summary settings change, so copying and posting one after the other asks the model once.
+let lastSummary = null; // { mark, text }
+let summaryRun = null;
+let summaryError = '';
+let summaryServer = null; // the model process while a summary is being made here, so that quitting can end it
+// what the window shows on its summary tab
+const summaryState = () => ({ text: lastSummary ? lastSummary.text : '', busy: !!summaryRun, error: summaryError });
+const pushSummary = () => toUi('ui:summary', summaryState());
+function makeSummary() {
+  const segments = currentSegments();
+  if (!segments.length) return Promise.reject(new Error(t('errorNoTranscript')));
+  const template = settings.summaryPrompt.trim() || DEFAULT_PROMPT;
+  const provider = settings.summaryProvider;
+  const mark = JSON.stringify([segments.length, segments[segments.length - 1].text, provider, settings.summaryModel, settings.summaryBaseUrl, settings.summaryLanguage, template]);
+  if (lastSummary && lastSummary.mark === mark) return Promise.resolve(lastSummary.text);
+  if (summaryRun && summaryRun.mark === mark) return summaryRun.promise;
+  const promise = (async () => {
+    let server = null;
+    try {
+      log(t('statusSummarizing'));
+      let options = { baseUrl: settings.summaryBaseUrl, apiKey: summaryKey(), model: settings.summaryModel };
+      if (provider === 'builtin') {
+        try {
+          server = summaryServer = await localLlm.start(modelsRoot, settings.summaryModel);
+        } catch (e) {
+          throw new Error(e.code === 'missing' ? t('errorSummaryModelMissing', { model: settings.summaryModel }) : t('errorLlmStart', { message: e.message }));
+        }
+        options = { baseUrl: server.baseUrl + '/v1', apiKey: server.key, model: settings.summaryModel };
+      }
+      const text = await summarize({
+        provider,
+        options,
+        template,
+        language: settings.summaryLanguage,
+        transcript: transcriptForSummary(segments),
+        participants: call ? participantsOf(call) : lastParticipants,
+        onProgress: (done, total) => total > 1 && log(t('statusSummaryPart', { done, total })),
+      });
+      lastSummary = { mark, text };
+      log(t('statusSummaryDone'));
+      return text;
+    } catch (e) {
+      summaryError = t('errorSummary', { message: e.message || String(e) });
+      throw new Error(summaryError);
+    } finally {
+      if (server) server.stop();
+      summaryServer = null;
+      summaryRun = null;
+      pushSummary();
+    }
+  })();
+  summaryRun = { mark, promise };
+  summaryError = '';
+  pushSummary();
+  return promise;
+}
+
+// What is copied, saved or posted: the transcript, the summary, or the summary followed by the transcript.
+// what = 'transcript' | 'summary' | 'both'; without the summary switched on it is always the transcript.
+async function shareContent(what, format) {
+  const share = await buildShare(what, format);
+  // test runs: a copy of everything handed out, to look at afterwards
+  if (process.env.PAPAGEI_SHARE_LOG) fs.writeFileSync(path.join(process.env.PAPAGEI_SHARE_LOG, `${what}.${format}`), share.content, 'utf8');
+  return share;
+}
+async function buildShare(what, format) {
+  const segments = currentSegments();
+  if (!segments.length) throw new Error(t('errorNoTranscript'));
+  const { date, time } = stamp();
+  const transcriptName = `${t('transcriptFile')} ${date} ${time}.${format}`;
+  if (!settings.summary || (what !== 'summary' && what !== 'both')) return { name: transcriptName, content: transcriptAs(format, segments) };
+  const head = `${format === 'md' ? '# ' : ''}${t('summaryFile')} ${date}\n\n`;
+  const summary = head + (await makeSummary()).trim() + '\n';
+  if (what === 'summary') return { name: `${t('summaryFile')} ${date} ${time}.${format}`, content: summary };
+  return { name: transcriptName, content: summary + (format === 'md' ? '\n---\n\n' : '\n\n') + transcriptAs(format, segments) };
+}
+
+async function sendTranscript(what) {
   const segments = currentSegments();
   if (!segments.length) throw new Error(t('errorNoTranscript'));
   const target = parseCallUrl(call ? call.url : lastUrl);
@@ -628,11 +774,9 @@ async function sendTranscript() {
   // the login goes only to the server it was stored for, and only encrypted
   const account = ncAccount(target.host);
   if (!account || !account.password || !target.base.startsWith('https://')) throw new Error(t('errorChatAccount', { server: target.host }));
-  const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
-  const { date, time } = stamp();
-  const name = `${t('transcriptFile')} ${date} ${time}.${format}`;
+  const { name, content } = await shareContent(what, settings.chatFormat === 'txt' ? 'txt' : 'md');
   try {
-    await uploadToChat({ base: target.base, token: target.token, user: account.user, password: account.password, name, content: transcriptAs(format, segments) });
+    await uploadToChat({ base: target.base, token: target.token, user: account.user, password: account.password, name, content });
   } catch (e) {
     if (e.code === 'login') throw new Error(t('errorChatLogin'));
     if (e.code === 'share') throw new Error(t('errorChatShare'));
@@ -643,7 +787,7 @@ async function sendTranscript() {
 }
 
 function state() {
-  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), llmModels: localLlm.list(modelsRoot), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
+  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), llmModels: localLlm.list(modelsRoot), summaryPromptDefault: DEFAULT_PROMPT, summary: summaryState(), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
 }
 
 function callConfig() {
@@ -705,12 +849,37 @@ ipcMain.on('call:event', (e, ev) => {
 
 ipcMain.handle('ui:state', () => state());
 // Takes over changed settings; what can change during a call takes effect at once.
+// Translation switched on or off, or given another language, during the call: the lines from now on follow it.
+async function retarget() {
+  const c = call;
+  if (!settings.translate) c.translator = null;
+  else if (settings.translateProvider === 'builtin') {
+    if (!c.llm) {
+      log(t('statusLlmStarting'));
+      try {
+        const llm = await localLlm.start(modelsRoot, settings.translateModel);
+        if (call !== c || c.llm) return llm.stop(); // the call ended meanwhile, or a second switch was faster
+        c.llm = llm;
+        log(t('statusLlmReady', { device: llm.kind === 'gpu' ? 'GPU' : 'CPU' }));
+      } catch (e) {
+        throw new Error(e.code === 'missing' ? t('errorLlmMissing', { model: settings.translateModel }) : t('errorLlmStart', { message: e.message }));
+      }
+    }
+    c.translator = settings.translate ? c.llm.translator(settings.targetLanguage, settings.language) : null;
+  } else c.translator = createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage });
+  c.chat.translating = !!c.translator;
+}
+
 function applySettings(rest) {
   const chatBefore = chatMode();
+  const targetBefore = settings.targetLanguage;
+  const translateBefore = settings.translate;
   for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && !k.endsWith('Choices') && k !== 'ncAccounts') settings[k] = rest[k];
   // remembered per provider, so switching away and back brings address and model back
   settings.cloudChoices = { ...settings.cloudChoices, [settings.cloudProvider]: { url: settings.cloudBaseUrl, model: settings.cloudModel } };
   settings.translateChoices = { ...settings.translateChoices, [settings.translateProvider]: { url: settings.translateBaseUrl, model: settings.translateModel } };
+  settings.summaryChoices = { ...settings.summaryChoices, [settings.summaryProvider]: { url: settings.summaryBaseUrl, model: settings.summaryModel } };
+  if (call && (settings.targetLanguage !== targetBefore || settings.translate !== translateBefore)) retarget().catch((e) => log(e.message));
   if (call && chatMode() !== chatBefore) {
     // switched during the call: say so in the chat when it starts; when it stops, post what is still waiting
     if (chatMode() === 'off') {
@@ -724,9 +893,10 @@ function applySettings(rest) {
 }
 
 ipcMain.handle('ui:save', (_e, patch) => {
-  const { apiKey: key, translateKey: tKey, ...rest } = patch;
+  const { apiKey: key, translateKey: tKey, summaryKey: sKey, ...rest } = patch;
   applySettings(rest);
   if (typeof key === 'string' && key) settings.cloudKeysEnc = { ...settings.cloudKeysEnc, [settings.cloudProvider]: safeStorage.encryptString(key).toString('base64') };
+  if (typeof sKey === 'string' && sKey) settings.summaryKeysEnc = { ...settings.summaryKeysEnc, [settings.summaryProvider]: safeStorage.encryptString(sKey).toString('base64') };
   if (typeof tKey === 'string' && tKey) settings.translateKeysEnc = { ...settings.translateKeysEnc, [settings.translateProvider]: safeStorage.encryptString(tKey).toString('base64') };
   saveSettings();
   if (call && !call.win.isDestroyed()) {
@@ -771,7 +941,9 @@ const modelList = async (run) => {
   }
 };
 ipcMain.handle('ui:speechModels', () => modelList(() => listModels(settings.cloudProvider, settings.cloudBaseUrl, apiKey(), 'speech')));
+ipcMain.handle('ui:summaryModels', () => modelList(() => listModels(settings.summaryProvider, settings.summaryBaseUrl, summaryKey())));
 ipcMain.handle('ui:llmModels', () => modelList(() => listModels(settings.translateProvider, settings.translateBaseUrl, translateKey())));
+ipcMain.handle('ui:setupProblem', () => setupProblem());
 ipcMain.handle('ui:start', async (_e, url) => {
   await startCall(url);
   return state();
@@ -819,24 +991,37 @@ ipcMain.handle('ui:llmDownload', async (_e, id) => {
   }
   return state();
 });
-ipcMain.handle('ui:saveTranscript', async () => {
+// what = 'transcript' | 'summary' | 'both' (see shareContent); a failure is said in the status line
+ipcMain.handle('ui:saveTranscript', async (_e, what) => {
+  const summaryOnly = settings.summary && what === 'summary';
   const res = await dialog.showSaveDialog(ui, {
-    defaultPath: `${t('transcriptFile')} ${stamp().date}.txt`,
-    filters: [{ name: 'Text', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }],
+    defaultPath: `${t(summaryOnly ? 'summaryFile' : 'transcriptFile')} ${stamp().date}.${summaryOnly ? 'md' : 'txt'}`,
+    filters: summaryOnly ? [{ name: 'Markdown', extensions: ['md'] }, { name: 'Text', extensions: ['txt'] }] : [{ name: 'Text', extensions: ['txt'] }, { name: 'Markdown', extensions: ['md'] }],
   });
   if (res.canceled || !res.filePath) return false;
-  fs.writeFileSync(res.filePath, transcriptAs(/\.md$/i.test(res.filePath) ? 'md' : 'txt', currentSegments()), 'utf8');
-  return true;
-});
-ipcMain.handle('ui:copyTranscript', () => {
-  const segments = currentSegments();
-  if (!segments.length) {
-    log(t('errorNoTranscript'));
+  try {
+    fs.writeFileSync(res.filePath, (await shareContent(what, /\.md$/i.test(res.filePath) ? 'md' : 'txt')).content, 'utf8');
+    return true;
+  } catch (e) {
+    log(e.message);
     return false;
   }
-  clipboard.writeText(transcriptMarkdown(segments));
-  log(t('statusCopied'));
-  return true;
+});
+// the button on the summary tab: make it now, anew if there is one already
+ipcMain.handle('ui:makeSummary', async () => {
+  lastSummary = null;
+  await makeSummary().catch((e) => log(e.message));
+  return summaryState();
+});
+ipcMain.handle('ui:copyTranscript', async (_e, what) => {
+  try {
+    clipboard.writeText((await shareContent(what, 'md')).content);
+    log(t('statusCopied'));
+    return true;
+  } catch (e) {
+    log(e.message);
+    return false;
+  }
 });
 
 // Sign-in with Nextcloud: opens the confirmation page in the user's browser and waits for the app password.
@@ -889,12 +1074,12 @@ ipcMain.handle('ui:ncLoginCancel', () => {
   if (ncLogin) ncLogin.cancel();
   ncLogin = null;
 });
-ipcMain.handle('ui:sendTranscript', async () => {
+ipcMain.handle('ui:sendTranscript', async (_e, what) => {
   // no account for the server of this call: the window asks what to do (sign in, or paste by hand in the browser)
   const target = parseCallUrl(call ? call.url : lastUrl);
   if (target && currentSegments().length && !(ncAccount(target.host) || {}).password) return { needAccount: true, host: target.host, server: target.base };
   try {
-    return { ok: await sendTranscript() };
+    return { ok: await sendTranscript(what) };
   } catch (e) {
     log(e.message);
     return { ok: false };
@@ -902,26 +1087,30 @@ ipcMain.handle('ui:sendTranscript', async () => {
 });
 // The way without an account: transcript to the clipboard, the room in the user's own browser (where they are
 // usually signed in), paste with Ctrl+V.
-ipcMain.handle('ui:openChat', async () => {
+ipcMain.handle('ui:openChat', async (_e, what) => {
   const target = parseCallUrl(call ? call.url : lastUrl);
-  const segments = currentSegments();
-  if (!target || !segments.length) {
+  if (!target || !currentSegments().length) {
     log(t('errorNoTranscript'));
     return false;
   }
+  let share;
+  try {
+    share = await shareContent(what, settings.chatFormat === 'txt' ? 'txt' : 'md');
+  } catch (e) {
+    log(e.message);
+    return false;
+  }
   // as a file, so that the paste becomes an attachment; where that is not possible, as text
-  const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
-  const { date, time } = stamp();
   let asFile = false;
   try {
     const dir = path.join(app.getPath('temp'), 'Papagei');
     fs.mkdirSync(dir, { recursive: true });
     for (const old of fs.readdirSync(dir)) fs.rmSync(path.join(dir, old), { force: true }); // transcripts of earlier calls
-    const file = path.join(dir, `${t('transcriptFile')} ${date} ${time}.${format}`);
-    fs.writeFileSync(file, transcriptAs(format, segments), 'utf8');
+    const file = path.join(dir, share.name);
+    fs.writeFileSync(file, share.content, 'utf8');
     asFile = await copyFile(file);
   } catch {}
-  if (!asFile) clipboard.writeText(transcriptMarkdown(segments));
+  if (!asFile) clipboard.writeText(share.content);
   shell.openExternal(`${target.base}/call/${encodeURIComponent(target.token)}`);
   log(t(asFile ? 'statusChatOpenedFile' : 'statusChatOpened'));
   return true;
@@ -982,7 +1171,7 @@ app.whenReady().then(async () => {
     }, Number(step.slice(0, at)) * 1000);
   }
   // test runs: end the call like the Beenden button after N seconds, then quit
-  if (process.env.PAPAGEI_STOP_AFTER) setTimeout(() => stopCall().finally(() => app.quit()), Number(process.env.PAPAGEI_STOP_AFTER) * 1000);
+  if (process.env.PAPAGEI_STOP_AFTER) setTimeout(() => stopCall().finally(() => process.env.PAPAGEI_STOP_KEEP || app.quit()), Number(process.env.PAPAGEI_STOP_AFTER) * 1000);
   if (process.env.PAPAGEI_AUTOSTART_URL) {
     startCall(process.env.PAPAGEI_AUTOSTART_URL).catch((e) => log(`start failed: ${e.message}`));
   }
@@ -990,4 +1179,7 @@ app.whenReady().then(async () => {
 
 app.on('window-all-closed', () => app.quit());
 // never leave the translation model's process behind
-process.on('exit', () => call && call.llm && call.llm.stop());
+process.on('exit', () => {
+  if (call && call.llm) call.llm.stop();
+  if (summaryServer) summaryServer.stop();
+});

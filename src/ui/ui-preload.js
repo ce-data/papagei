@@ -13,15 +13,18 @@ contextBridge.exposeInMainWorld('api', {
   speechModels: () => ipcRenderer.invoke('ui:speechModels'),
   components: () => ipcRenderer.invoke('ui:components'),
   openLink: (url) => ipcRenderer.invoke('ui:openLink', url),
-  saveTranscript: () => ipcRenderer.invoke('ui:saveTranscript'),
-  sendTranscript: () => ipcRenderer.invoke('ui:sendTranscript'),
-  openChat: () => ipcRenderer.invoke('ui:openChat'),
-  copyTranscript: () => ipcRenderer.invoke('ui:copyTranscript'),
+  saveTranscript: (what) => ipcRenderer.invoke('ui:saveTranscript', what),
+  sendTranscript: (what) => ipcRenderer.invoke('ui:sendTranscript', what),
+  openChat: (what) => ipcRenderer.invoke('ui:openChat', what),
+  copyTranscript: (what) => ipcRenderer.invoke('ui:copyTranscript', what),
+  setupProblem: () => ipcRenderer.invoke('ui:setupProblem'),
+  makeSummary: () => ipcRenderer.invoke('ui:makeSummary'),
+  summaryModels: () => ipcRenderer.invoke('ui:summaryModels'),
   ncLogin: (address) => ipcRenderer.invoke('ui:ncLogin', address),
   ncAccountAdd: (account) => ipcRenderer.invoke('ui:ncAccountAdd', account),
   ncAccountRemove: (host) => ipcRenderer.invoke('ui:ncAccountRemove', host),
   ncLoginCancel: () => ipcRenderer.invoke('ui:ncLoginCancel'),
   on: (channel, cb) => {
-    if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
+    if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded', 'ui:summary'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
   },
 });
