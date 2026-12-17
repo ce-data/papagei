@@ -271,9 +271,13 @@ class HyMtTranslator {
   // context = the lines before this one. Speech recognition cuts long sentences apart, and a half sentence
   // alone is easily misread ("aus dem Lager" became "from the camp"); the model's background form prevents that.
   async translate(text, context = []) {
+    // Asked to hand back unchanged what already is in the target language. Measured 2026-12-17 on Hy-MT3 1.8B with
+    // English lines: unchanged 2 of 18 without the sentence, 5 to 9 of 18 with it (background form). It helps, it does
+    // not settle it: the caller still drops rewordings.
+    const same = ` If the text is already in ${this.target}, output it exactly as it is, word for word.`;
     const content = context.length
-      ? `[Background Information]\n${context.join('\n')}\n\nPlease translate the following text into ${this.target}, taking the provided background information into consideration.\n\n[Source Text]\n${text}`
-      : `Translate the following text into ${this.target}. Note that you should only output the translated result without any additional explanation:\n\n${text}`;
+      ? `[Background Information]\n${context.join('\n')}\n\nPlease translate the following text into ${this.target}, taking the provided background information into consideration.${same}\n\n[Source Text]\n${text}`
+      : `Translate the following text into ${this.target}.${same} Note that you should only output the translated result without any additional explanation:\n\n${text}`;
     const res = await fetch(this.server.baseUrl + '/v1/chat/completions', {
       method: 'POST',
       headers: { Authorization: `Bearer ${this.server.key}`, 'Content-Type': 'application/json' },
