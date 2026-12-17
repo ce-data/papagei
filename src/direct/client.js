@@ -359,7 +359,7 @@
       for (const p of cmd.list || []) {
         for (const talkSession of p.sessionIds || []) {
           const sid = roomSessions.get(talkSession);
-          if (sid && p.displayName) bridge.event({ type: 'name', sid, name: p.displayName });
+          if (sid && p.displayName) bridge.event({ type: 'name', sid, name: p.displayName, inCall: !!p.inCall });
         }
       }
     } else if (cmd.type === 'leave') {

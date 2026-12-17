@@ -103,6 +103,15 @@ function detectLanguage(text) {
   return best;
 }
 
+// Whether a line is clearly in the given language: its small words appear, and more of them than of any other language.
+function clearlyIn(text, code) {
+  if (!SMALL_WORDS[code]) return false;
+  const words = String(text).toLowerCase().match(/\p{L}+/gu) || [];
+  const score = (list) => words.filter((w) => list.includes(w)).length;
+  const own = score(SMALL_WORDS[code]);
+  return own > 0 && Object.entries(SMALL_WORDS).every(([c, list]) => c === code || score(list) < own);
+}
+
 // The instructions with their placeholders filled. {language} = the language to write in; {transcript} = where
 // the text goes (at the end when the template does not say).
 function buildPrompt(template, language, text, label) {
@@ -154,4 +163,4 @@ async function summarize({ provider, options, template, language: wanted, transc
   return merged;
 }
 
-module.exports = { clean, summarize, chunks, buildPrompt, detectLanguage, CHUNK_CHARS, DEFAULT_PROMPT };
+module.exports = { clean, clearlyIn, summarize, chunks, buildPrompt, detectLanguage, CHUNK_CHARS, DEFAULT_PROMPT };

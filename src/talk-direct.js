@@ -91,7 +91,7 @@ class TalkApi {
   // names of the participants, for sessions whose name the signalling server did not send
   async participants() {
     const res = await this.ocs('GET', `v4/room/${encodeURIComponent(this.token)}/participants?includeStatus=false`);
-    return Array.isArray(res.data) ? res.data.map((p) => ({ sessionIds: p.sessionIds || [], displayName: p.displayName || '' })) : [];
+    return Array.isArray(res.data) ? res.data.map((p) => ({ sessionIds: p.sessionIds || [], displayName: p.displayName || '', inCall: !!p.inCall })) : [];
   }
 
   // Leaves call and room at once, so nobody sees a frozen participant waiting for the server's timeout.

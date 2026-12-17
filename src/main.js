@@ -9,7 +9,7 @@ const models = require('./models');
 const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
-const { summarize, DEFAULT_PROMPT } = require('./summary');
+const { summarize, clearlyIn, DEFAULT_PROMPT } = require('./summary');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 const { uploadToChat, startLogin } = require('./talk-chat');
 const { copyFile } = require('./clipboard-file');
@@ -310,12 +310,17 @@ function onFinal(key, utterance, text) {
   seg.final = true;
   pushCaptions();
   if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t${text}\n`);
-  if (call.translator) {
+  if (call.translator && clearlyIn(text, settings.targetLanguage)) {
+    // spoken in the target language already: nothing to translate (the model would only reword it)
+    seg.translation = text;
+    seg.translationDone = true;
+  } else if (call.translator) {
     const context = call.segments.filter((s) => s.final && s !== seg).slice(-3).map((s) => s.text);
     call.translator
       .translate(text, context)
       .then((t) => {
-        seg.translation = t;
+        // already in the target language: the line stands as its own translation, which every output treats as "none"
+        seg.translation = rewording(text, t) ? text : t;
         seg.translationDone = true;
         pushCaptions();
         if (process.env.PAPAGEI_TRANSCRIPT_LOG && call) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
@@ -502,7 +507,7 @@ async function openCall(url, password, web) {
       backgroundThrottling: false,
     },
   });
-  call = { win, engine, translator, streams: new Map(), names: new Map(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
+  call = { win, engine, translator, streams: new Map(), names: new Map(), present: new Set(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
   // chat of the room, for the live transcript: Talk's API as the guest of this browser session
   const room = parseCallUrl(url);
   call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator };
@@ -636,9 +641,9 @@ async function endCall() {
 let lastSegments = [];
 
 let lastUrl = '';
-// the names the call's participant list gave, the bot itself left out
+// the names of those who were in the call (not merely in the room), the bot itself left out
 let lastParticipants = [];
-const participantsOf = (c) => [...new Set([...c.names.values()].map((n) => String(n).trim()).filter((n) => n && n !== settings.botName))];
+const participantsOf = (c) => [...new Set([...c.present].map((sid) => String(c.names.get(sid) || '').trim()).filter((n) => n && n !== settings.botName))];
 
 const clock = (time) => new Date(time).toLocaleTimeString('de-DE');
 const stamp = () => {
@@ -653,6 +658,20 @@ function currentSegments() {
 
 // A translation that says the same as the original (the sentence already was in the target language) is noise.
 const plain = (text) => String(text || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// A line spoken in the target language comes back from the model reworded, not translated ("Who is" -> "Who's").
+// Such a "translation" shares most of its words with the original; a real one shares next to none.
+function rewording(original, translated) {
+  const a = plain(original).split(' ').filter(Boolean);
+  const b = plain(translated).split(' ').filter(Boolean);
+  if (!a.length || !b.length) return false;
+  const left = new Map();
+  for (const w of a) left.set(w, (left.get(w) || 0) + 1);
+  let common = 0;
+  for (const w of b) if (left.get(w)) { common++; left.set(w, left.get(w) - 1); }
+  const share = (2 * common) / (a.length + b.length);
+  // short lines need near identity: "Hallo David Miller" and "Hello David Miller" share two of three words
+  return share >= (Math.min(a.length, b.length) >= 5 ? 0.6 : 0.85);
+}
 const realTranslation = (s) => (s.translation && plain(s.translation) !== plain(s.text) ? s.translation : '');
 
 function transcriptText(segments) {
@@ -828,8 +847,11 @@ ipcMain.on('call:event', (e, ev) => {
   if (!call || e.sender !== call.win.webContents) return;
   if (ev.type === 'name') {
     call.names.set(ev.sid, ev.name);
+    // a session can sit in the room (Talk open in a browser tab) without being in the call
+    if (ev.inCall) call.present.add(ev.sid);
     pushCaptions();
   } else if (ev.type === 'track') {
+    call.present.add(ev.key);
     log(`audio track from ${speakerName(ev.key)}`);
   } else if (ev.type === 'trackEnded') {
     const s = call.streams.get(ev.key);
