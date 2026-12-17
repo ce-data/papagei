@@ -9,7 +9,7 @@ const models = require('./models');
 const i18n = require('./i18n');
 const { LocalEngine, CloudEngine, SpeakerStream } = require('./stt');
 const { createTranslator, listModels } = require('./translate');
-const { summarize, clearlyIn, DEFAULT_PROMPT } = require('./summary');
+const { summarize, DEFAULT_PROMPT } = require('./summary');
 const { TalkApi, TalkError, parseCallUrl } = require('./talk-direct');
 const { uploadToChat, startLogin } = require('./talk-chat');
 const { copyFile } = require('./clipboard-file');
@@ -310,11 +310,9 @@ function onFinal(key, utterance, text) {
   seg.final = true;
   pushCaptions();
   if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t${text}\n`);
-  if (call.translator && clearlyIn(text, settings.targetLanguage)) {
-    // spoken in the target language already: nothing to translate (the model would only reword it)
-    seg.translation = text;
-    seg.translationDone = true;
-  } else if (call.translator) {
+  // Every line goes to the model. Guessing the language beforehand from a few small words left mixed lines
+  // ("Super, thank you, bis morgen.") untranslated; what comes back is judged instead (rewording).
+  if (call.translator) {
     const context = call.segments.filter((s) => s.final && s !== seg).slice(-3).map((s) => s.text);
     call.translator
       .translate(text, context)
@@ -670,7 +668,8 @@ function rewording(original, translated) {
   for (const w of b) if (left.get(w)) { common++; left.set(w, left.get(w) - 1); }
   const share = (2 * common) / (a.length + b.length);
   // short lines need near identity: "Hallo David Miller" and "Hello David Miller" share two of three words
-  return share >= (Math.min(a.length, b.length) >= 5 ? 0.6 : 0.85);
+  // 0.75: a German line with an English phrase in it ("Bitte for the record notieren") shares 0.6 with its translation
+  return share >= (Math.min(a.length, b.length) >= 5 ? 0.75 : 0.85);
 }
 const realTranslation = (s) => (s.translation && plain(s.translation) !== plain(s.text) ? s.translation : '');
 
