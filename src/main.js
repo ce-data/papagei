@@ -774,9 +774,13 @@ async function sendTranscript(what) {
   // the login goes only to the server it was stored for, and only encrypted
   const account = ncAccount(target.host);
   if (!account || !account.password || !target.base.startsWith('https://')) throw new Error(t('errorChatAccount', { server: target.host }));
-  const { name, content } = await shareContent(what, settings.chatFormat === 'txt' ? 'txt' : 'md');
+  const format = settings.chatFormat === 'txt' ? 'txt' : 'md';
+  // "both" goes to the chat as two files, the summary last so that it is the one in view;
+  // in one file under the transcript's name the summary was easy to miss
+  const files = what === 'both' && settings.summary ? [await shareContent('transcript', format), await shareContent('summary', format)] : [await shareContent(what, format)];
+  const name = files.map((f) => f.name).join(', ');
   try {
-    await uploadToChat({ base: target.base, token: target.token, user: account.user, password: account.password, name, content });
+    for (const f of files) await uploadToChat({ base: target.base, token: target.token, user: account.user, password: account.password, name: f.name, content: f.content });
   } catch (e) {
     if (e.code === 'login') throw new Error(t('errorChatLogin'));
     if (e.code === 'share') throw new Error(t('errorChatShare'));
