@@ -61,7 +61,10 @@
   .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; margin-top:8px; }
   .grid.top { margin:0 0 8px; }
   fieldset.wide > .hint { margin-top:8px; }
-  .grid[hidden] { display:none; }
+  .grid[hidden], .modelbox[hidden] { display:none; }
+  .withbutton { display:flex; gap:6px; }
+  .withbutton input { flex:1; min-width:0; }
+  .withbutton button { white-space:nowrap; }
   .models tr.none td { color:var(--muted); padding:10px; white-space:normal; }
   .modelbox { max-height:330px; overflow:auto; border:1px solid var(--line); border-radius:6px; background:var(--card); }
   .models { width:100%; border-collapse:collapse; font-size:13px; }
@@ -183,7 +186,7 @@
       <select id="speechProvider"><option value="builtin" data-i18n="providerBuiltin"></option><option value="tensorx">TensorX (Cloud)</option><option value="openai">OpenAI (Cloud)</option><option value="custom" data-i18n="providerCustom"></option></select>
     </label>
     <label><span data-i18n="apiKey"></span>
-      <input id="apiKey" type="password">
+      <span class="withbutton"><input id="apiKey" type="password"><button id="apiKeyOk" type="button" data-i18n="loadModels"></button></span>
     </label>
     <label><span data-i18n="serviceUrl"></span>
       <input id="cloudBaseUrl" type="text">
@@ -191,6 +194,9 @@
   </div>
   <div class="modelbox"><table id="modelList" class="models"></table></div>
   <div class="grid">
+    <label><span data-i18n="model"></span>
+      <select id="cloudModelSelect"></select>
+    </label>
     <label><span data-i18n="modelName"></span>
       <input id="cloudModel" type="text">
     </label>
@@ -210,7 +216,7 @@
       <select id="translateProvider"><option value="builtin" data-i18n="providerBuiltin"></option><option value="tensorx">TensorX (Cloud)</option><option value="anthropic">Anthropic Claude (Cloud)</option><option value="openai">OpenAI / ChatGPT (Cloud)</option><option value="local" data-i18n="providerLocal"></option><option value="custom" data-i18n="providerCustom"></option></select>
     </label>
     <label><span data-i18n="apiKey"></span>
-      <input id="translateKey" type="password">
+      <span class="withbutton"><input id="translateKey" type="password"><button id="translateKeyOk" type="button" data-i18n="loadModels"></button></span>
     </label>
     <label><span data-i18n="serviceUrl"></span>
       <input id="translateBaseUrl" type="text">
@@ -218,6 +224,9 @@
   </div>
   <div class="modelbox"><table id="llmList" class="models"></table></div>
   <div class="grid">
+    <label><span data-i18n="model"></span>
+      <select id="translateModelSelect"></select>
+    </label>
     <label><span data-i18n="modelName"></span>
       <input id="translateModel" type="text">
     </label>

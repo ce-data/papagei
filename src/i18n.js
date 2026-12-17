@@ -3,6 +3,11 @@
 'use strict';
 
 const en = {
+  otherModel: 'other model …',
+  loadModels: 'Load models',
+  modelsLoading: 'Asking the provider for its models …',
+  modelsFound: 'Models at this provider: {count}.',
+  modelsError: 'No model list ({error}). Check the key.',
   sectionProvider: 'Provider and model',
   provider: 'Provider',
   apiKey: 'API key',
@@ -165,6 +170,11 @@ const en = {
 };
 
 const de = {
+  otherModel: 'anderes Modell …',
+  loadModels: 'Modelle laden',
+  modelsLoading: 'Frage den Anbieter nach seinen Modellen …',
+  modelsFound: 'Modelle bei diesem Anbieter: {count}.',
+  modelsError: 'Keine Modellliste ({error}). Schlüssel prüfen.',
   sectionProvider: 'Anbieter und Modell',
   provider: 'Anbieter',
   apiKey: 'API-Schlüssel',
@@ -325,6 +335,11 @@ const de = {
 };
 
 const fr = {
+  otherModel: 'autre modèle …',
+  loadModels: 'Charger les modèles',
+  modelsLoading: 'Demande des modèles au fournisseur …',
+  modelsFound: 'Modèles chez ce fournisseur : {count}.',
+  modelsError: 'Pas de liste de modèles ({error}). Vérifier la clé.',
   sectionProvider: 'Fournisseur et modèle',
   provider: 'Fournisseur',
   apiKey: 'Clé API',
@@ -485,6 +500,11 @@ const fr = {
 };
 
 const it = {
+  otherModel: 'altro modello …',
+  loadModels: 'Carica modelli',
+  modelsLoading: 'Richiesta dei modelli al fornitore …',
+  modelsFound: 'Modelli presso questo fornitore: {count}.',
+  modelsError: 'Nessun elenco di modelli ({error}). Controllare la chiave.',
   sectionProvider: 'Fornitore e modello',
   provider: 'Fornitore',
   apiKey: 'Chiave API',

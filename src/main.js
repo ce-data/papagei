@@ -762,21 +762,16 @@ ipcMain.handle('ui:openLink', (_e, url) => {
   // only the links of the list above, opened in the user's browser
   if (url === 'https://ce-data.de/' || COMPONENTS.some((c) => c.url === url) || localLlm.LLM_MODELS.some((m) => m.page === url)) shell.openExternal(url);
 });
-ipcMain.handle('ui:speechModels', async () => {
+// The models a service offers, asked with the stored key: { ids } or { ids: [], error } with the reason.
+const modelList = async (run) => {
   try {
-    return await listModels(settings.cloudProvider, settings.cloudBaseUrl, apiKey(), 'speech');
-  } catch {
-    return [];
+    return { ids: await run() };
+  } catch (err) {
+    return { ids: [], error: String((err && err.message) || err) };
   }
-});
-ipcMain.handle('ui:llmModels', async () => {
-  if (settings.translateProvider === 'builtin') return localLlm.LLM_MODELS.map((m) => m.id);
-  try {
-    return await listModels(settings.translateProvider, settings.translateBaseUrl, translateKey());
-  } catch {
-    return [];
-  }
-});
+};
+ipcMain.handle('ui:speechModels', () => modelList(() => listModels(settings.cloudProvider, settings.cloudBaseUrl, apiKey(), 'speech')));
+ipcMain.handle('ui:llmModels', () => modelList(() => listModels(settings.translateProvider, settings.translateBaseUrl, translateKey())));
 ipcMain.handle('ui:start', async (_e, url) => {
   await startCall(url);
   return state();

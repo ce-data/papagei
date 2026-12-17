@@ -131,25 +131,50 @@ const downloading = (info, run) => async (id) => {
   }
 };
 
-// what the chosen cloud services offer (asked with the stored key); empty without a key or a list
+// What the chosen cloud services offer, asked with the stored key, and what to say about it.
 let speechIds = [];
 let llmIds = [];
-const asRows = (ids) => [['', ids.map((id) => ({ id, name: id }))]];
+let speechStatus = '';
+let llmStatus = '';
+
+// A service's models as a dropdown. Its last entry opens the name field, for a model that is not on the list;
+// without a list only the name field is there.
+const OTHER = '\u0000other';
+const typing = new Set(); // selects where "other model" was chosen and the name is being typed
+function modelSelect(selectId, inputId, ids) {
+  const select = $(selectId);
+  const input = $(inputId);
+  select.textContent = '';
+  for (const id of ids) select.add(new Option(id, id));
+  select.add(new Option(t('otherModel'), OTHER));
+  const known = ids.includes(input.value) && !typing.has(selectId);
+  select.value = known ? input.value : OTHER;
+  select.closest('label').hidden = !ids.length;
+  input.closest('label').hidden = known;
+}
+for (const [selectId, inputId] of [['cloudModelSelect', 'cloudModel'], ['translateModelSelect', 'translateModel']]) {
+  $(selectId).addEventListener('change', () => {
+    if ($(selectId).value === OTHER) {
+      typing.add(selectId);
+      $(inputId).closest('label').hidden = false;
+      $(inputId).focus();
+    } else {
+      typing.delete(selectId);
+      $(inputId).value = $(selectId).value;
+      save();
+    }
+  });
+  $(inputId).addEventListener('change', () => typing.delete(selectId));
+}
 
 // Speech models: on this computer what is downloaded first, then the rest by accuracy; at a service its list.
 function renderModels() {
   const s = current.settings;
-  if (s.engine === 'cloud') {
-    modelTable($('modelList'), {
-      groups: asRows(speechIds),
-      chosen: s.cloudModel,
-      empty: t('modelsNone'),
-      onPick: (id) => {
-        $('cloudModel').value = id;
-        save();
-      },
-    });
-    $('modelInfo').textContent = t('cloudHint');
+  const cloud = s.engine === 'cloud';
+  $('modelList').closest('.modelbox').hidden = cloud;
+  if (cloud) {
+    modelSelect('cloudModelSelect', 'cloudModel', speechIds);
+    $('modelInfo').textContent = [speechStatus, t('cloudHint')].filter(Boolean).join(' ');
     return;
   }
   const pct = (v) => (v == null ? '–' : v.toFixed(1) + ' %');
@@ -184,10 +209,7 @@ function renderLlm() {
   const builtin = s.translateProvider === 'builtin';
   const local = current.llmModels || [];
   const m = builtin ? local.find((x) => x.id === s.translateModel) : null;
-  const pick = (id) => {
-    $('translateModel').value = id;
-    save();
-  };
+  $('llmList').closest('.modelbox').hidden = !builtin;
   if (builtin) {
     const row = (x) => ({ ...x, cells: [x.sizeText, x.license] });
     modelTable($('llmList'), {
@@ -197,11 +219,14 @@ function renderLlm() {
         ['groupAvailable', local.filter((x) => !x.installed).map(row)],
       ],
       chosen: s.translateModel,
-      onPick: pick,
+      onPick: (id) => {
+        $('translateModel').value = id;
+        save();
+      },
       onDownload: downloading($('llmState'), (id) => window.api.llmDownload(id)),
     });
-  } else modelTable($('llmList'), { groups: asRows(llmIds), chosen: s.translateModel, empty: t('modelsNone'), onPick: pick });
-  $('llmState').textContent = m ? `${m.name}: ${m.description}` : '';
+  } else modelSelect('translateModelSelect', 'translateModel', llmIds);
+  $('llmState').textContent = m ? `${m.name}: ${m.description}` : builtin ? '' : llmStatus;
   $('llmPage').textContent = m ? t('llmPage') : '';
   $('llmPage').onclick = (e) => {
     e.preventDefault();
@@ -210,12 +235,27 @@ function renderLlm() {
   $('llmHint').textContent = builtin ? t('llmHint') : ['local', 'custom'].includes(s.translateProvider) ? '' : t('translateCloudHint');
 }
 
+// Asks the chosen services for their models and says how that went.
 async function refreshModelLists() {
   const s = current.settings;
-  [speechIds, llmIds] = await Promise.all([s.engine === 'cloud' ? window.api.speechModels() : [], s.translateProvider === 'builtin' ? [] : window.api.llmModels()]);
+  const speech = s.engine === 'cloud';
+  const llm = s.translateProvider !== 'builtin';
+  const status = (r) => (r.error ? t('modelsError', { error: r.error }) : r.ids.length ? t('modelsFound', { count: r.ids.length }) : t('modelsNone'));
+  speechStatus = speech ? t('modelsLoading') : '';
+  llmStatus = llm ? t('modelsLoading') : '';
+  renderModels();
+  renderLlm();
+  const none = { ids: [] };
+  const [a, b] = await Promise.all([speech ? window.api.speechModels() : none, llm ? window.api.llmModels() : none]);
+  speechIds = a.ids;
+  llmIds = b.ids;
+  speechStatus = speech ? status(a) : '';
+  llmStatus = llm ? status(b) : '';
   renderModels();
   renderLlm();
 }
+// confirms a typed key: stores it and fetches the model list with it
+for (const id of ['apiKeyOk', 'translateKeyOk']) $(id).addEventListener('click', save);
 
 async function save() {
   const patch = { translate: $('translate').checked, showCallWindow: $('showCallWindow').checked, chatAuto: $('chatAuto').checked, fontSize: Number($('fontSize').value) || 22 };
