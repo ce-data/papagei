@@ -44,7 +44,7 @@ const DEFAULTS = {
   summaryPrompt: '', // '' = the default instructions (summary.js)
   summaryKeysEnc: {}, // one stored key per provider; a provider without one uses its translation key
   summaryChoices: {},
-  chatAutoContent: 'both', // what goes to the chat at the end of a call when a summary is on: transcript | summary | both
+  chatAutoContent: 'both', // what goes to the chat at the end of a call when a summary is on: transcript | summary | both | ask
   cloudBaseUrl: 'https://api.tensorx.ai/v1',
   cloudModel: 'Systran/faster-whisper-large-v3',
   translate: false,
@@ -633,7 +633,9 @@ async function endCall() {
   if (!lastSegments.some((x) => x.final)) return;
   // the summary appears on its tab by itself; posting waits for it where it is part of what is posted
   if (settings.summary && settings.summaryAuto) makeSummary().catch((e) => log(e.message));
-  if (settings.chatAuto) await sendTranscript(settings.chatAutoContent).catch((e) => log(e.message));
+  // 'ask' leaves the choice to the user: the window asks, and posts like its button does
+  if (settings.chatAuto && settings.chatAutoContent === 'ask') toUi('ui:askPost', true);
+  else if (settings.chatAuto) await sendTranscript(settings.chatAutoContent).catch((e) => log(e.message));
 }
 
 let lastSegments = [];

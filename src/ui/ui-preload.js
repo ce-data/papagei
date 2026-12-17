@@ -25,6 +25,6 @@ contextBridge.exposeInMainWorld('api', {
   ncAccountRemove: (host) => ipcRenderer.invoke('ui:ncAccountRemove', host),
   ncLoginCancel: () => ipcRenderer.invoke('ui:ncLoginCancel'),
   on: (channel, cb) => {
-    if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded', 'ui:summary'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
+    if (['ui:log', 'ui:segments', 'ui:state', 'ui:progress', 'ui:passwordNeeded', 'ui:summary', 'ui:askPost'].includes(channel)) ipcRenderer.on(channel, (_e, data) => cb(data));
   },
 });

@@ -54,7 +54,7 @@
   .brand button { background:transparent; border-color:#6b4a8a; color:#fff; }
   fieldset.wide { display:block; }
   fieldset[hidden] { display:none; }
-  label[hidden] { display:none; }
+  label[hidden], button[hidden] { display:none; }
   .span2 { grid-column:span 2; }
   fieldset label { min-width:0; }
   fieldset select, fieldset input[type=text], fieldset input[type=password] { min-width:0; max-width:100%; }
@@ -192,7 +192,7 @@
     <select id="chatFormat"><option value="md">Markdown (.md)</option><option value="txt">Text (.txt)</option></select>
   </label>
   <label class="check span2"><input id="chatAuto" type="checkbox"> <span data-i18n="chatAuto"></span>
-    <select id="chatAutoContent"><option value="transcript" data-i18n="contentTranscript"></option><option value="summary" data-i18n="contentSummary"></option><option value="both" data-i18n="contentBoth"></option></select>
+    <select id="chatAutoContent"><option value="transcript" data-i18n="contentTranscript"></option><option value="summary" data-i18n="contentSummary"></option><option value="both" data-i18n="contentBoth"></option><option value="ask" data-i18n="contentAsk"></option></select>
   </label>
   <div class="hint" data-i18n="chatHint"></div>
 </fieldset>
@@ -323,8 +323,8 @@
 </dialog>
 <dialog id="contentDialog">
   <form method="dialog">
-    <h3 data-i18n="contentTitle"></h3>
-    <p data-i18n="contentText"></p>
+    <h3 id="contentTitle"></h3>
+    <p id="contentText"></p>
     <div class="buttons"><button type="button" data-content="" data-i18n="cancel"></button><button type="button" data-content="transcript" data-i18n="contentTranscript"></button><button type="button" data-content="summary" data-i18n="contentSummary"></button><button type="button" data-content="both" class="primary" data-i18n="contentBoth"></button></div>
   </form>
 </dialog>

@@ -58,7 +58,10 @@ function render(state) {
   $('summary').checked = state.settings.summary;
   $('summaryAuto').checked = state.settings.summaryAuto;
   // what is posted automatically is only a question once there is a summary
-  $('chatAutoContent').hidden = !state.settings.summary;
+  // without a summary the choice is: post the transcript, or ask first
+  const auto = $('chatAutoContent');
+  for (const o of auto.options) o.hidden = !state.settings.summary && (o.value === 'summary' || o.value === 'both');
+  auto.value = !state.settings.summary && state.settings.chatAutoContent !== 'ask' ? 'transcript' : state.settings.chatAutoContent;
   $('viewTabs').hidden = !state.settings.summary;
   if (!state.settings.summary) showView('transcript');
   renderSummary(state.summary);
@@ -336,21 +339,29 @@ for (const id of [...fields, 'translate', 'showCallWindow', 'fontSize', 'apiKey'
 
 // With the summary switched on, copying, saving and posting first ask what is meant: 'transcript', 'summary'
 // or 'both'; null = cancelled. Making the summary can take a while, so the button stays off meanwhile.
-function chooseContent() {
-  if (!current.settings.summary) return Promise.resolve('transcript');
+// ask = the question at the end of a call ("post now?"), which is also put when there is only a transcript
+function chooseContent(ask = false) {
+  if (!current.settings.summary && !ask) return Promise.resolve('transcript');
   const dialog = $('contentDialog');
+  $('contentTitle').textContent = t(ask ? 'askTitle' : 'contentTitle');
+  $('contentText').textContent = t(!ask ? 'contentText' : current.settings.summary ? 'askText' : 'askTextTranscript');
+  for (const b of dialog.querySelectorAll('button[data-content=summary], button[data-content=both]')) b.hidden = !current.settings.summary;
   return new Promise((resolve) => {
-    let answer = null;
+    const buttons = [...dialog.querySelectorAll('button[data-content]')];
+    // answered at the click itself: the dialog's close event can come late while the window is not being drawn
+    const done = (answer) => {
+      for (const b of buttons) b.removeEventListener('click', pick);
+      dialog.removeEventListener('close', closed);
+      resolve(answer);
+    };
     const pick = (e) => {
-      answer = e.currentTarget.dataset.content || null;
+      const answer = e.currentTarget.dataset.content || null;
+      done(answer);
       dialog.close();
     };
-    const buttons = [...dialog.querySelectorAll('button[data-content]')];
+    const closed = () => done(null); // Esc
     for (const b of buttons) b.addEventListener('click', pick);
-    dialog.addEventListener('close', () => {
-      for (const b of buttons) b.removeEventListener('click', pick);
-      resolve(answer);
-    }, { once: true });
+    dialog.addEventListener('close', closed);
     dialog.showModal();
   });
 }
@@ -446,17 +457,27 @@ async function signIn(copy) {
 $('ncLogin').addEventListener('click', () => signIn(false));
 $('ncLoginCopy').addEventListener('click', () => signIn(true));
 let sendWhat = 'transcript'; // what the account dialog's choices go on with
-$('send').addEventListener('click', () =>
-  withContent($('send'), async (what) => {
-    sendWhat = what;
-    const res = await window.api.sendTranscript(what);
-    if (res.needAccount) {
-      accountServer = res.server;
-      $('accountTitle').textContent = t('accountTitle', { server: res.host });
-      $('accountDialog').showModal();
-    }
-  })
-);
+async function post(what) {
+  sendWhat = what;
+  const res = await window.api.sendTranscript(what);
+  if (res.needAccount) {
+    accountServer = res.server;
+    $('accountTitle').textContent = t('accountTitle', { server: res.host });
+    $('accountDialog').showModal();
+  }
+}
+$('send').addEventListener('click', () => withContent($('send'), post));
+// automatic posting set to "ask": the call has ended, the user says what goes to the chat (or nothing)
+window.api.on('ui:askPost', async () => {
+  const what = await chooseContent(true);
+  if (!what) return;
+  $('send').disabled = true;
+  try {
+    await post(what);
+  } finally {
+    $('send').disabled = false;
+  }
+});
 // no Nextcloud account for the server of this call: sign in now, or paste by hand in the browser
 let accountServer = '';
 $('accountCancel').addEventListener('click', () => $('accountDialog').close());

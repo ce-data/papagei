@@ -3,6 +3,10 @@
 'use strict';
 
 const en = {
+  contentAsk: 'Ask',
+  askTitle: 'Post to the chat?',
+  askText: 'The call has ended. What should go to the Talk chat? The summary and the transcript are posted as separate files.',
+  askTextTranscript: 'The call has ended. Post the transcript to the Talk chat?',
   ncLoginCopy: 'Copy the sign-in link',
   ncLoginCopied: 'The sign-in link is on the clipboard. Open it in your browser and confirm the sign-in there; Papagei is waiting.',
   translateNone: 'no translation',
@@ -30,7 +34,7 @@ const en = {
   summaryPromptHint: '{language} stands for the language chosen above. The transcript is added at the end, or where {transcript} is.',
   summaryPromptReset: 'Reset to default',
   contentTitle: 'Transcript, summary or both?',
-  contentText: 'The summary is made now; that can take a moment. "Both" puts the summary above the transcript.',
+  contentText: 'The summary is made now if there is none yet; that can take a moment. "Both" is one file when copying or saving, and two files in the chat.',
   summaryFile: 'Summary',
   statusSummarizing: 'Making the summary ...',
   statusSummaryPart: 'Making the summary: step {done} of {total} ...',
@@ -206,6 +210,10 @@ const en = {
 };
 
 const de = {
+  contentAsk: 'Nachfragen',
+  askTitle: 'In den Chat posten?',
+  askText: 'Das Gespräch ist beendet. Was soll in den Talk-Chat? Zusammenfassung und Transkript werden als getrennte Dateien gepostet.',
+  askTextTranscript: 'Das Gespräch ist beendet. Das Transkript in den Talk-Chat posten?',
   ncLoginCopy: 'Anmeldelink kopieren',
   ncLoginCopied: 'Der Anmeldelink liegt in der Zwischenablage. Im eigenen Browser öffnen und die Anmeldung dort bestätigen; Papagei wartet darauf.',
   translateNone: 'keine Übersetzung',
@@ -233,7 +241,7 @@ const de = {
   summaryPromptHint: '{language} steht für die oben gewählte Sprache. Das Transkript wird am Ende angehängt, oder dort, wo {transcript} steht.',
   summaryPromptReset: 'Auf Standard zurücksetzen',
   contentTitle: 'Transkript, Zusammenfassung oder beides?',
-  contentText: 'Die Zusammenfassung wird jetzt erstellt; das kann einen Moment dauern. „Beides“ setzt die Zusammenfassung über das Transkript.',
+  contentText: 'Die Zusammenfassung wird jetzt erstellt, falls es noch keine gibt; das kann einen Moment dauern. „Beides“ ist beim Kopieren und Speichern eine Datei, im Chat sind es zwei.',
   summaryFile: 'Zusammenfassung',
   statusSummarizing: 'Zusammenfassung wird erstellt ...',
   statusSummaryPart: 'Zusammenfassung wird erstellt: Schritt {done} von {total} ...',
@@ -407,6 +415,10 @@ const de = {
 };
 
 const fr = {
+  contentAsk: 'Demander',
+  askTitle: 'Publier dans le chat ?',
+  askText: "L'appel est terminé. Que faut-il publier dans le chat Talk ? Le résumé et la transcription sont publiés dans des fichiers séparés.",
+  askTextTranscript: "L'appel est terminé. Publier la transcription dans le chat Talk ?",
   ncLoginCopy: 'Copier le lien de connexion',
   ncLoginCopied: 'Le lien de connexion est dans le presse-papiers. Ouvrez-le dans votre navigateur et confirmez-y la connexion ; Papagei attend.',
   translateNone: 'pas de traduction',
@@ -434,7 +446,7 @@ const fr = {
   summaryPromptHint: "{language} désigne la langue choisie ci-dessus. La transcription est ajoutée à la fin, ou à l'endroit de {transcript}.",
   summaryPromptReset: 'Rétablir le texte par défaut',
   contentTitle: 'Transcription, résumé ou les deux ?',
-  contentText: 'Le résumé est créé maintenant ; cela peut prendre un moment. « Les deux » place le résumé au-dessus de la transcription.',
+  contentText: "Le résumé est créé maintenant s'il n'existe pas encore ; cela peut prendre un moment. « Les deux » : un seul fichier pour copier ou enregistrer, deux fichiers dans le chat.",
   summaryFile: 'Résumé',
   statusSummarizing: 'Création du résumé ...',
   statusSummaryPart: 'Création du résumé : étape {done} sur {total} ...',
@@ -608,6 +620,10 @@ const fr = {
 };
 
 const it = {
+  contentAsk: 'Chiedi',
+  askTitle: 'Pubblicare nella chat?',
+  askText: 'La chiamata è terminata. Cosa pubblicare nella chat di Talk? Riepilogo e trascrizione vengono pubblicati come file separati.',
+  askTextTranscript: 'La chiamata è terminata. Pubblicare la trascrizione nella chat di Talk?',
   ncLoginCopy: 'Copia il link di accesso',
   ncLoginCopied: "Il link di accesso è negli appunti. Aprilo nel tuo browser e conferma lì l'accesso; Papagei è in attesa.",
   translateNone: 'nessuna traduzione',
@@ -635,7 +651,7 @@ const it = {
   summaryPromptHint: '{language} indica la lingua scelta sopra. La trascrizione viene aggiunta alla fine, oppure dove si trova {transcript}.',
   summaryPromptReset: 'Ripristina il testo predefinito',
   contentTitle: 'Trascrizione, riepilogo o entrambi?',
-  contentText: 'Il riepilogo viene creato ora; può richiedere un momento. «Entrambi» mette il riepilogo sopra la trascrizione.',
+  contentText: 'Il riepilogo viene creato ora se non esiste ancora; può richiedere un momento. «Entrambi»: un solo file per copia e salvataggio, due file nella chat.',
   summaryFile: 'Riepilogo',
   statusSummarizing: 'Creazione del riepilogo ...',
   statusSummaryPart: 'Creazione del riepilogo: passo {done} di {total} ...',
