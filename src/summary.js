@@ -72,6 +72,9 @@ function clean(text) {
   let out = String(text || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   const fenced = out.match(/^```(?:markdown|md)?\s*\n([\s\S]*?)\n```$/);
   if (fenced) out = fenced[1].trim();
+  // a blank line around every heading: models often leave it out, and viewers that draw the file as plain text
+  // (Nextcloud's preview picture) then run the heading into the line below
+  out = out.replace(/^(#{1,6} .*)\n(?!\n)/gm, '$1\n\n').replace(/([^\n])\n(#{1,6} )/g, '$1\n\n$2');
   return out;
 }
 
@@ -151,4 +154,4 @@ async function summarize({ provider, options, template, language: wanted, transc
   return merged;
 }
 
-module.exports = { summarize, chunks, buildPrompt, detectLanguage, CHUNK_CHARS, DEFAULT_PROMPT };
+module.exports = { clean, summarize, chunks, buildPrompt, detectLanguage, CHUNK_CHARS, DEFAULT_PROMPT };
