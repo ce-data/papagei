@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('api', {
   sendTranscript: (what) => ipcRenderer.invoke('ui:sendTranscript', what),
   openChat: (what) => ipcRenderer.invoke('ui:openChat', what),
   copyTranscript: (what) => ipcRenderer.invoke('ui:copyTranscript', what),
+  pause: (paused) => ipcRenderer.invoke('ui:pause', !!paused),
   setupProblem: () => ipcRenderer.invoke('ui:setupProblem'),
   makeSummary: () => ipcRenderer.invoke('ui:makeSummary'),
   summaryModels: () => ipcRenderer.invoke('ui:summaryModels'),

@@ -23,6 +23,7 @@
   button { cursor:pointer; }
   button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
   button:disabled { opacity:.5; cursor:default; }
+  #pause.on { background:#b7791f; border-color:#b7791f; color:#fff; font-weight:600; }
   fieldset { margin:6px 18px; padding:10px 12px; border:1px solid var(--line); border-radius:8px; display:grid; grid-template-columns:repeat(3,1fr); gap:8px 14px; }
   legend { color:var(--muted); padding:0 6px; }
   label { display:flex; flex-direction:column; gap:3px; color:var(--muted); font-size:12px; }
@@ -117,6 +118,7 @@
 <header>
   <input id="url" data-i18n-placeholder="urlPlaceholder">
   <button id="start" class="primary" data-i18n="join"></button>
+  <button id="pause" disabled data-i18n="pause"></button>
   <button id="stop" disabled data-i18n="leave"></button>
 </header>
 <div class="live">

@@ -369,9 +369,44 @@ function pageHook(cfg) {
     }
   }
 
+  // paused: nothing is being written down; said large, so that it is seen at a glance
+  function drawPaused(scale) {
+    header(scale);
+    const titleSize = Math.round(64 * scale);
+    const bodySize = Math.round(30 * scale);
+    const textW = W - 2 * M;
+    ctx.font = `${bodySize}px "Segoe UI", sans-serif`;
+    const body = captions.paused.body.map((para) => wrap(para, textW));
+    const bodyH = body.reduce((h, lines) => h + lines.length * Math.round(bodySize * 1.35) + Math.round(bodySize * 0.55), 0);
+    const bar = Math.round(90 * scale);
+    let y = Math.round((H + 74 - (bar + titleSize * 1.9 + bodyH)) / 2);
+    // the pause sign: two bars
+    ctx.fillStyle = cfg.colors.muted;
+    const bw = Math.round(bar * 0.3);
+    ctx.fillRect(W / 2 - bw * 1.5, y, bw, bar);
+    ctx.fillRect(W / 2 + bw * 0.5, y, bw, bar);
+    y += bar + Math.round(titleSize * 1.3);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = cfg.colors.text;
+    ctx.font = `bold ${titleSize}px "Segoe UI", sans-serif`;
+    ctx.fillText(captions.paused.title, W / 2, y);
+    y += Math.round(titleSize * 0.6);
+    ctx.font = `${bodySize}px "Segoe UI", sans-serif`;
+    ctx.fillStyle = cfg.colors.muted;
+    for (const lines of body) {
+      y += Math.round(bodySize * 0.55);
+      for (const l of lines) {
+        y += Math.round(bodySize * 1.35);
+        ctx.fillText(l, W / 2, y);
+      }
+    }
+    ctx.textAlign = 'left';
+  }
+
   function drawSurface(s) {
     ctx = s.ctx;
     M = s.margin;
+    if (captions.paused) return drawPaused(s.scale);
     // without live output the notice stays on the bot's camera for the whole call
     if (outputMode() === 'none' || (videoStartedAt && Date.now() - videoStartedAt < cfg.noticeSeconds * 1000)) return drawNotice(s.scale);
     header(s.scale);

@@ -70,6 +70,10 @@ function render(state) {
   $('summaryPromptHint').textContent = t('summaryPromptHint', { language: '{language}', transcript: '{transcript}' });
   $('start').disabled = state.running;
   $('stop').disabled = !state.running;
+  $('pause').disabled = !state.running;
+  $('pause').textContent = t(state.paused ? 'resume' : 'pause');
+  $('pause').classList.toggle('on', !!state.paused);
+  paused = !!state.paused;
   renderModels();
 }
 
@@ -400,6 +404,9 @@ $('start').addEventListener('click', async () => {
     $('start').disabled = false;
   }
 });
+// pause: the bot stays in the call but writes nothing down until it is resumed
+let paused = false;
+$('pause').addEventListener('click', async () => render(await window.api.pause(!paused)));
 $('stop').addEventListener('click', async () => render(await window.api.stop()));
 $('save').addEventListener('click', () => withContent($('save'), (what) => window.api.saveTranscript(what)));
 // the ce-data logo leads to the website, in the user's browser

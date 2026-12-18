@@ -221,7 +221,38 @@ function pushCaptions() {
   const lines = call.segments.slice(-16).map((s) => ({ speaker: speakerName(s.key), color: speakerColor(s.key), text: s.text, translation: s.translation, final: s.final }));
   // the app window leaves out a translation that only repeats the original
   toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, translation: realTranslation(s), speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
-  if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '' });
+  if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '', paused: call.paused ? pausedTexts() : null });
+}
+
+// what the bot's video says while paused, in the app's language and in English
+function pausedTexts() {
+  const body = [t('pausedBody')];
+  if (lang() !== 'en') body.push(i18n.translate('en', 'pausedTitle') + '. ' + i18n.translate('en', 'pausedBody'));
+  return { title: t('pausedTitle'), body };
+}
+
+// Ends a speaker's stream: what was said up to now is still written down. A later stream of the same
+// speaker (after a pause, or a new track) counts its utterances on, so their ids stay unique.
+function endStream(key) {
+  const s = call.streams.get(key);
+  if (!s) return Promise.resolve();
+  const done = s.close().catch(() => {});
+  call.utterances.set(key, s.utterance);
+  call.streams.delete(key);
+  return done;
+}
+
+// Pause: nothing that is said from now on is transcribed or translated, and the bot's video says so.
+function setPaused(paused) {
+  if (!call || call.paused === paused) return;
+  const c = call;
+  c.paused = paused;
+  // the chat hears of the pause after the last lines spoken before it
+  const before = paused ? Promise.all([...c.streams.keys()].map(endStream)).then(() => call === c && chatFlush(c.chat, 1500)) : Promise.resolve();
+  const note = t(paused ? 'chatPaused' : 'chatResumed') + (lang() !== 'en' ? '\n' + i18n.translate('en', paused ? 'chatPaused' : 'chatResumed') : '');
+  if (chatMode() !== 'off') before.then(() => call === c && c.chat.announced && chatPost(c.chat, note)).catch(() => {});
+  log(t(paused ? 'statusPaused' : 'statusResumed'));
+  pushCaptions();
 }
 
 // ---- live transcript in the room's chat. The bot posts as the guest it is, through the call's browser session.
@@ -337,6 +368,7 @@ function streamFor(key) {
     stream = new SpeakerStream({
       vadModel: path.join(models.modelDir(modelsRoot, 'silero-vad'), 'silero_vad.onnx'),
       engine: call.engine,
+      firstUtterance: call.utterances.get(key) || 1,
       onInterim: (utterance, text) => {
         const seg = segmentFor(key, utterance);
         if (!seg.final) seg.text = text;
@@ -505,7 +537,7 @@ async function openCall(url, password, web) {
       backgroundThrottling: false,
     },
   });
-  call = { win, engine, translator, streams: new Map(), names: new Map(), present: new Set(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
+  call = { win, engine, translator, streams: new Map(), utterances: new Map(), paused: false, names: new Map(), present: new Set(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
   // chat of the room, for the live transcript: Talk's API as the guest of this browser session
   const room = parseCallUrl(url);
   call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator };
@@ -811,7 +843,7 @@ async function sendTranscript(what) {
 }
 
 function state() {
-  return { running: !!call, settings: publicSettings(), models: models.list(modelsRoot), llmModels: localLlm.list(modelsRoot), summaryPromptDefault: DEFAULT_PROMPT, summary: summaryState(), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
+  return { running: !!call, paused: !!(call && call.paused), settings: publicSettings(), models: models.list(modelsRoot), llmModels: localLlm.list(modelsRoot), summaryPromptDefault: DEFAULT_PROMPT, summary: summaryState(), version: app.getVersion(), lang: lang(), strings: { ...i18n.LANGUAGES.en, ...i18n.LANGUAGES[lang()] } };
 }
 
 function callConfig() {
@@ -840,7 +872,7 @@ ipcMain.on('call:config', (e) => {
 });
 
 ipcMain.on('call:pcm', (e, key, samples) => {
-  if (!call || e.sender !== call.win.webContents) return;
+  if (!call || e.sender !== call.win.webContents || call.paused) return;
   streamFor(key).feed(samples instanceof Float32Array ? samples : new Float32Array(samples));
 });
 
@@ -855,9 +887,7 @@ ipcMain.on('call:event', (e, ev) => {
     call.present.add(ev.key);
     log(`audio track from ${speakerName(ev.key)}`);
   } else if (ev.type === 'trackEnded') {
-    const s = call.streams.get(ev.key);
-    if (s) s.close().catch(() => {});
-    call.streams.delete(ev.key);
+    endStream(ev.key);
   } else if (ev.type === 'video') {
     log(`caption video started (${ev.kind})`);
   } else if (ev.type === 'password') {
@@ -989,6 +1019,10 @@ ipcMain.handle('ui:roomPassword', async (_e, password) => {
   // let the password page try once more with the new password
   await call.win.webContents.executeJavaScript("sessionStorage.removeItem('papageiPasswordTries')").catch(() => {});
   call.win.webContents.reload();
+});
+ipcMain.handle('ui:pause', (_e, paused) => {
+  setPaused(!!paused);
+  return state();
 });
 ipcMain.handle('ui:stop', async () => {
   await stopCall();

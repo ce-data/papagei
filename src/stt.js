@@ -133,7 +133,7 @@ class CloudEngine {
 
 // One per speaker (audio track). feed() takes 16 kHz mono Float32 chunks of any size.
 class SpeakerStream {
-  constructor({ vadModel, engine, onInterim, onFinal, onError = () => {}, interimIntervalMs = 800, maxUtteranceS = 15 }) {
+  constructor({ vadModel, engine, onInterim, onFinal, onError = () => {}, interimIntervalMs = 800, maxUtteranceS = 15, firstUtterance = 1 }) {
     const s = loadSherpa();
     this.vad = new s.Vad(
       {
@@ -154,7 +154,7 @@ class SpeakerStream {
     this.preRoll = []; // last windows before speech started
     this.current = []; // windows of the running utterance
     this.speaking = false;
-    this.utterance = 1; // id of the running utterance
+    this.utterance = firstUtterance; // id of the running utterance
     this.lastInterim = 0;
     this.interimBusy = false;
     this.finals = Promise.resolve(); // keeps final results in order
