@@ -485,14 +485,17 @@ $('accountBrowser').addEventListener('click', () => {
   $('accountDialog').close();
   window.api.openChat(sendWhat);
 });
-$('accountSignIn').addEventListener('click', async () => {
+// copy = the sign-in link goes to the clipboard instead of the default browser
+async function accountSignIn(copy) {
   $('accountDialog').close();
-  $('log').textContent = t('ncLoginWaiting');
-  const res = await window.api.ncLogin(accountServer);
+  $('log').textContent = t(copy ? 'ncLoginCopied' : 'ncLoginWaiting');
+  const res = await window.api.ncLogin(accountServer, copy);
   if (res.state) render(res.state);
   $('log').textContent = res.message;
   if (res.ok) await window.api.sendTranscript(sendWhat);
-});
+}
+$('accountSignIn').addEventListener('click', () => accountSignIn(false));
+$('accountCopy').addEventListener('click', () => accountSignIn(true));
 // the room is password-protected: ask, hand the answer to the bot (empty = cancel, the bot leaves)
 window.api.on('ui:passwordNeeded', ({ wrong }) => {
   $('passwordHint').textContent = t(wrong ? 'passwordWrong' : 'passwordNeeded');

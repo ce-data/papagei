@@ -61,6 +61,8 @@
   .hint a { color:var(--accent); }
   #accountDialog, #contentDialog, #setupDialog { width:480px; max-width:92vw; }
   #accountDialog button, #contentDialog button { white-space:nowrap; }
+  #accountDialog { width:620px; }
+  #accountDialog .buttons { flex-wrap:wrap; }
   textarea { width:100%; box-sizing:border-box; resize:vertical; background:var(--card); color:var(--text); border:1px solid var(--line); border-radius:6px; padding:8px 10px; font:12px/1.45 Consolas,monospace; }
   .promptline button { padding:2px 9px; font-size:12px; margin-left:6px; }
   .span2 button { align-self:flex-start; }
@@ -332,7 +334,7 @@
   <form method="dialog">
     <h3 id="accountTitle"></h3>
     <p data-i18n="accountText"></p>
-    <div class="buttons"><button type="button" id="accountCancel" data-i18n="cancel"></button><button type="button" id="accountBrowser" data-i18n="accountBrowser"></button><button type="button" id="accountSignIn" class="primary" data-i18n="accountSignIn"></button></div>
+    <div class="buttons"><button type="button" id="accountCancel" data-i18n="cancel"></button><button type="button" id="accountBrowser" data-i18n="accountBrowser"></button><button type="button" id="accountCopy" data-i18n="ncLoginCopy"></button><button type="button" id="accountSignIn" class="primary" data-i18n="accountSignIn"></button></div>
   </form>
 </dialog>
 <script src="ui.js"></script>
