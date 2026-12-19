@@ -13,7 +13,7 @@ Windows x64, interface in English, German, French and Italian. By [ce-data](http
 
 ![The captions as the participants see them in the Talk call, here with two fixed languages: German on the left, English on the right, whoever speaks](docs/call-captions.png)
 
-![The main window during a call](docs/main.png)
+![The main window during a call: every line in German (text 1) and English (text 2)](docs/main.png)
 
 ## What it does
 
