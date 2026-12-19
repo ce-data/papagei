@@ -1,6 +1,6 @@
 'use strict';
 const $ = (id) => document.getElementById(id);
-const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'localEngine', 'language', 'targetLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive', 'summaryProvider', 'summaryBaseUrl', 'summaryModel', 'summaryLanguage', 'chatAutoContent'];
+const fields = ['uiLanguage', 'botName', 'talkClient', 'engine', 'localEngine', 'language', 'targetLanguage', 'firstLanguage', 'layout', 'videoOutput', 'translateProvider', 'translateBaseUrl', 'translateModel', 'cloudProvider', 'cloudBaseUrl', 'cloudModel', 'chatFormat', 'chatLive', 'summaryProvider', 'summaryBaseUrl', 'summaryModel', 'summaryLanguage', 'chatAutoContent'];
 const CLOUD = {
   tensorx: { url: 'https://api.tensorx.ai/v1', model: 'Systran/faster-whisper-large-v3' },
   openai: { url: 'https://api.openai.com/v1', model: 'gpt-4o-transcribe' },
@@ -55,6 +55,13 @@ function render(state) {
   main.value = state.settings.translate ? state.settings.targetLanguage : '';
   main.disabled = !state.settings.translateReady;
   main.title = state.settings.translateReady ? '' : t('translateOffHint');
+  // text 1: as spoken, or a fixed language
+  const first = $('firstLanguageMain');
+  first.textContent = '';
+  for (const o of $('firstLanguage').options) first.append(o.cloneNode(true));
+  first.value = state.settings.firstLanguage;
+  first.disabled = main.disabled;
+  first.title = main.title;
   $('summary').checked = state.settings.summary;
   $('summaryAuto').checked = state.settings.summaryAuto;
   // what is posted automatically is only a question once there is a summary
@@ -287,6 +294,10 @@ async function refreshModelLists() {
 // confirms a typed key: stores it and fetches the model list with it
 for (const id of ['apiKeyOk', 'translateKeyOk', 'summaryKeyOk']) $(id).addEventListener('click', save);
 
+$('firstLanguageMain').addEventListener('change', () => {
+  $('firstLanguage').value = $('firstLanguageMain').value;
+  save();
+});
 $('targetLanguageMain').addEventListener('change', () => {
   const lang = $('targetLanguageMain').value; // '' = no translation
   $('translate').checked = !!lang;

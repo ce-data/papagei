@@ -98,8 +98,9 @@
   #components { width:100%; border-collapse:collapse; font-size:13px; }
   #components td { padding:3px 10px 3px 0; vertical-align:top; }
   #components a { color:var(--accent); cursor:pointer; text-decoration:underline; }
-  .live span { white-space:nowrap; }
-  .live { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) 110px minmax(0,1fr); gap:8px 14px; padding:4px 18px 2px; align-items:end; }
+  .live label { min-width:0; }
+  .live span { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .live { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)) 112px minmax(0,1fr); gap:8px 14px; padding:4px 18px 2px; align-items:end; }
   .live select, .live input { width:100%; }
   dialog { border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--text); padding:18px 20px; width:340px; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
@@ -122,7 +123,10 @@
   <button id="stop" disabled data-i18n="leave"></button>
 </header>
 <div class="live">
-  <label><span data-i18n="translateTo"></span>
+  <label><span data-i18n="text1"></span>
+    <select id="firstLanguageMain"></select>
+  </label>
+  <label><span data-i18n="text2"></span>
     <select id="targetLanguageMain"></select>
   </label>
   <label><span data-i18n="output"></span>
@@ -233,6 +237,10 @@
 </fieldset>
 <fieldset data-tab="translation">
   <legend data-i18n="translation"></legend>
+  <label class="span2"><span data-i18n="text1"></span>
+    <select id="firstLanguage"><option value="" data-i18n="firstOriginal"></option><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
+  </label>
+  <div class="hint span2" data-i18n="twoTextsHint"></div>
   <label class="check span2"><input id="translate" type="checkbox"> <span data-i18n="translateTo"></span>
     <select id="targetLanguage"><option value="en" data-lang="en"></option><option value="de" data-lang="de"></option><option value="pl" data-lang="pl"></option><option value="fr" data-lang="fr"></option><option value="es" data-lang="es"></option><option value="it" data-lang="it"></option><option value="nl" data-lang="nl"></option></select>
   </label>

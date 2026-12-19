@@ -11,7 +11,7 @@ part of the app today.
 
 Windows x64, interface in English, German, French and Italian. By [ce-data](https://ce-data.de/).
 
-![The captions as the participants see them in the Talk call: original on the left, translation on the right](docs/call-captions.png)
+![The captions as the participants see them in the Talk call, here with two fixed languages: German on the left, English on the right, whoever speaks](docs/call-captions.png)
 
 ![The main window during a call](docs/main.png)
 
@@ -20,13 +20,16 @@ Windows x64, interface in English, German, French and Italian. By [ce-data](http
 - **Joins by link.** Paste the link of the call; Papagei joins as a guest under a name you choose (default
   "Papagei [Bot]"). It asks for the password of a protected room. No Nextcloud account is needed to listen.
 - **Live captions in the call.** The text appears as the bot's screen share, its camera picture, both, or not at
-  all. Original on the left, translation on the right, each speaker in their own colour with their Talk name.
+  all. Text 1 and text 2 side by side or one above the other, each speaker in their own colour with their Talk name.
   Text size and output can be changed during the call.
 - **Speech recognition on your computer or in the cloud.** Local models are downloaded on demand (default:
   Parakeet Ultra) and run on the processor or the graphics card; nothing leaves the computer. Or any
   OpenAI-compatible transcription service.
 - **Translation, optional.** Through TensorX, Anthropic Claude, OpenAI, a local service (Ollama, LM Studio), a
-  custom address, or a small model Papagei runs itself. The target language is chosen on the main screen.
+  custom address, or a small model Papagei runs itself.
+- **Two texts, your choice.** Text 1 is what was said, text 2 its translation. Or give both a fixed language, for
+  example German and English: every line then stands in both languages, whichever of them was spoken, so
+  each side of a mixed meeting can read along.
 - **Live text in the chat, optional.** Original, translation or both, written into the room's chat as the call
   goes on.
 - **Pause.** While paused nothing is transcribed or translated, and the bot's video says so.
@@ -167,6 +170,12 @@ Uninstalling keeps settings and models unless you say otherwise.
 
 Models are data files (GGUF; the voice activity detection is ONNX) from Hugging Face and the sherpa-onnx GitHub
 releases, each pinned by checksum.
+
+## Thanks
+
+Papagei was inspired by [Handy](https://github.com/cjpais/Handy), the free and open-source speech-to-text app
+for the desktop: press a key, speak, and the text is typed where the cursor is, with models that run on your own
+computer. Papagei uses the same speech engine and Handy's model catalog. Have a look at it.
 
 ## Not done yet
 

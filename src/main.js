@@ -48,7 +48,8 @@ const DEFAULTS = {
   cloudBaseUrl: 'https://api.tensorx.ai/v1',
   cloudModel: 'Systran/faster-whisper-large-v3',
   translate: false,
-  targetLanguage: 'en',
+  targetLanguage: 'en', // text 2: the translation
+  firstLanguage: '', // text 1: '' = as spoken, or a language every line is brought into (two fixed languages)
   // translation runs on any OpenAI-compatible chat service: a cloud provider or a local one (Ollama, LM Studio)
   translateProvider: 'tensorx', // tensorx | anthropic | local | custom
   translateBaseUrl: 'https://api.tensorx.ai/v1',
@@ -76,8 +77,10 @@ const t = (key, vars) => i18n.translate(lang(), key, vars);
 
 // What the participants read. The notice says what really happens in this call: captions shown live or only
 // a transcript at the end, with or without translation. Outside English an English line is added.
+// some text of the call comes from the translation model: text 2, or text 1 in a fixed language
+const translating = () => !!(settings.translate || settings.firstLanguage);
 function noticeTexts(live) {
-  const translated = settings.translate ? 'Translated' : '';
+  const translated = translating() ? 'Translated' : '';
   const kind = live ? 'Live' : 'Silent';
   const body = [t(`notice${kind}1${translated}`), t(`notice${kind}2`)];
   if (chatMode() !== 'off') body.push(t('noticeChat'));
@@ -218,9 +221,9 @@ function speakerColor(key) {
 
 function pushCaptions() {
   if (!call) return;
-  const lines = call.segments.slice(-16).map((s) => ({ speaker: speakerName(s.key), color: speakerColor(s.key), text: s.text, translation: s.translation, final: s.final }));
+  const lines = call.segments.slice(-16).map((s) => ({ speaker: speakerName(s.key), color: speakerColor(s.key), text: text1(s), translation: s.translation, final: s.final }));
   // the app window leaves out a translation that only repeats the original
-  toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, translation: realTranslation(s), speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
+  toUi('ui:segments', call.segments.slice(-200).map((s) => ({ ...s, text: text1(s), translation: realTranslation(s), speaker: speakerName(s.key), color: COLORS.speakers[speakerColor(s.key) % COLORS.speakers.length].name })));
   if (!call.win.isDestroyed()) call.win.webContents.send('call:captions', { lines, layout: settings.layout, fontSize: settings.fontSize, videoOutput: settings.videoOutput, status: '', paused: call.paused ? pausedTexts() : null });
 }
 
@@ -308,12 +311,12 @@ function chatFlush(c, patienceMs = 4000) {
   const translating = mode !== 'original' && !!c.translating;
   c.chain = c.chain.then(async () => {
     const until = Date.now() + patienceMs;
-    while (translating && items.some((s) => !s.translationDone) && Date.now() < until) await sleep(200);
+    while (items.some((s) => (translating && !s.translationDone) || (c.first && !s.firstDone)) && Date.now() < until) await sleep(200);
   });
   chatAnnounce(c);
   return c.chain.then(() => {
-    const original = items.map((s) => s.text).join(' ');
-    const translated = items.map((s) => s.translation || s.text).join(' ');
+    const original = items.map(text1).join(' ');
+    const translated = items.map((s) => s.translation || text1(s)).join(' ');
     let text = mode === 'original' || !translating ? original : translated;
     if (mode === 'both' && translating && plain(translated) !== plain(original)) text = `${original}\n> ${translated}`;
     return chatPost(c, `**${speaker}:** ${text}`);
@@ -343,14 +346,31 @@ function onFinal(key, utterance, text) {
   if (process.env.PAPAGEI_TRANSCRIPT_LOG) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t${text}\n`);
   // Every line goes to the model. Guessing the language beforehand from a few small words left mixed lines
   // ("Super, thank you, bis morgen.") untranslated; what comes back is judged instead (rewording).
+  const context = call.segments.filter((s) => s.final && s !== seg).slice(-3).map((s) => s.text);
+  // text 1 in a fixed language: a line spoken in another language is shown translated, one spoken in it as it is
+  if (call.translator1) {
+    call.translator1
+      .translate(text, context)
+      .then((r) => {
+        seg.first = rewording(text, r) ? '' : r;
+        seg.firstDone = true;
+        settleTexts(seg);
+        pushCaptions();
+        if (process.env.PAPAGEI_TRANSCRIPT_LOG && call) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t1> ${r}\n`);
+      })
+      .catch((e) => {
+        seg.firstDone = true;
+        log(t('errorTranslation', { message: e.message }));
+      });
+  }
   if (call.translator) {
-    const context = call.segments.filter((s) => s.final && s !== seg).slice(-3).map((s) => s.text);
     call.translator
       .translate(text, context)
       .then((t) => {
         // already in the target language: the line stands as its own translation, which every output treats as "none"
         seg.translation = rewording(text, t) ? text : t;
         seg.translationDone = true;
+        settleTexts(seg);
         pushCaptions();
         if (process.env.PAPAGEI_TRANSCRIPT_LOG && call) fs.appendFileSync(process.env.PAPAGEI_TRANSCRIPT_LOG, `${seg.time}\t${speakerName(key)}\t=> ${t}\n`);
       })
@@ -360,6 +380,32 @@ function onFinal(key, utterance, text) {
       });
   }
   chatQueue(seg);
+}
+
+// Two fixed languages: now and then the model answers a line that already is in the wanted language with its
+// translation into the other one, so both texts come back in the same language. The line itself then belongs
+// where its own language is; which one that is, a count of everyday words decides between just these two.
+const COMMON_WORDS = {
+  de: 'der die das und ist nicht ich wir sie mit für auf dem den ein eine auch sind haben wird noch bei aus dass wie oder wenn dann uns zu von im',
+  en: 'the and is are not you we they with for on this that have has will be of to in it at from what when who our your do does',
+  fr: 'le la les et est pas je nous vous ils avec pour sur un une des du que qui dans ce cette sont ont au aux mais ou donc',
+  it: 'il lo la gli le e è non io noi voi con per su un una dei del che chi in questo questa sono hanno ma anche come di',
+  es: 'el la los las y es no yo nosotros con para en un una del que quien este esta son han pero también como de por se lo',
+  nl: 'de het een en is niet ik wij zij met voor op dat dit zijn hebben wordt nog bij uit als of dan ons te van in ook maar',
+  pl: 'i w nie na się to jest że z do jak ale czy my wy oni dla ten ta są mamy będzie już po od co kto tak tylko przez',
+};
+function spokenIn(text, a, b) {
+  const words = plain(text).split(' ');
+  const hits = (lang) => { const set = new Set((COMMON_WORDS[lang] || '').split(' ')); return words.filter((w) => set.has(w)).length; };
+  const [x, y] = [hits(a), hits(b)];
+  return x > y ? a : y > x ? b : null;
+}
+function settleTexts(seg) {
+  if (!call || !call.translator1 || !call.translator || !seg.firstDone || !seg.translationDone) return;
+  if (!seg.first || !seg.translation || !rewording(seg.first, seg.translation)) return;
+  const spoken = spokenIn(seg.text, settings.firstLanguage, settings.targetLanguage);
+  if (spoken === settings.firstLanguage) seg.first = '';
+  else if (spoken === settings.targetLanguage) seg.translation = seg.text;
 }
 
 function streamFor(key) {
@@ -445,7 +491,7 @@ function setupProblem() {
     try { def = models.withId(settings.engine); } catch { /* unknown id */ }
     if (!def || !models.isInstalled(modelsRoot, def)) return { tab: 'speech', message: t('setupSpeechModel') };
   }
-  return settings.translate ? translateProblem() : null;
+  return translating() ? translateProblem() : null;
 }
 // The same for translation alone, whether it is switched on or not: is there a model that could do it?
 function translateProblem() {
@@ -483,7 +529,8 @@ async function openCall(url, password, web) {
   const engine = await buildEngine();
   let translator = null;
   let llm = null;
-  if (settings.translate && settings.translateProvider === 'builtin') {
+  let translator1 = null;
+  if (translating() && settings.translateProvider === 'builtin') {
     // translation on this computer: load the model before the bot joins
     log(t('statusLlmStarting'));
     try {
@@ -492,9 +539,10 @@ async function openCall(url, password, web) {
       if (engine.dispose) engine.dispose();
       throw new Error(e.code === 'missing' ? t('errorLlmMissing', { model: settings.translateModel }) : t('errorLlmStart', { message: e.message }));
     }
-    translator = llm.translator(settings.targetLanguage, settings.language);
     log(t('statusLlmReady', { device: llm.kind === 'gpu' ? 'GPU' : 'CPU' }));
-  } else if (settings.translate) translator = createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage });
+  }
+  if (settings.translate) translator = translatorTo(llm, settings.targetLanguage);
+  if (settings.firstLanguage) translator1 = translatorTo(llm, settings.firstLanguage);
 
   const ses = session.fromPartition('persist:call');
   // meeting web clients warn about or refuse unknown browsers; present as the Chrome this Electron is built on
@@ -537,10 +585,10 @@ async function openCall(url, password, web) {
       backgroundThrottling: false,
     },
   });
-  call = { win, engine, translator, streams: new Map(), utterances: new Map(), paused: false, names: new Map(), present: new Set(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
+  call = { win, engine, translator, translator1, streams: new Map(), utterances: new Map(), paused: false, names: new Map(), present: new Set(), anon: new Map(), colorOf: new Map(), segments: [], url, direct, llm };
   // chat of the room, for the live transcript: Talk's API as the guest of this browser session
   const room = parseCallUrl(url);
-  call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator };
+  call.chat = { api: direct ? direct.api : room ? new TalkApi(ses, room) : null, items: [], timer: null, chain: Promise.resolve(), announced: false, blocked: !room, warned: false, translating: !!translator, first: !!translator1 };
   win.on('closed', () => stopCall());
   // the bot only listens: never play the call through this computer's speakers (the user may be in the same call)
   win.webContents.setAudioMuted(true);
@@ -705,10 +753,12 @@ function rewording(original, translated) {
   // 0.75: a German line with an English phrase in it ("Bitte for the record notieren") shares 0.6 with its translation
   return share >= (Math.min(a.length, b.length) >= 5 ? 0.75 : 0.85);
 }
-const realTranslation = (s) => (s.translation && plain(s.translation) !== plain(s.text) ? s.translation : '');
+// text 1 of a line: as spoken, or its rendering in the fixed first language
+const text1 = (s) => s.first || s.text;
+const realTranslation = (s) => (s.translation && plain(s.translation) !== plain(text1(s)) ? s.translation : '');
 
 function transcriptText(segments) {
-  return segments.map((s) => `[${clock(s.time)}] ${s.speaker}: ${s.text}` + (realTranslation(s) ? `\n           => ${realTranslation(s)}` : '')).join('\n') + '\n';
+  return segments.map((s) => `[${clock(s.time)}] ${s.speaker}: ${text1(s)}` + (realTranslation(s) ? `\n           => ${realTranslation(s)}` : '')).join('\n') + '\n';
 }
 
 // Markdown: the speaker as a heading line once per turn, the translation as a quote under its sentence
@@ -720,7 +770,7 @@ function transcriptMarkdown(segments) {
       speaker = s.speaker;
       out.push('', `**${speaker}** · ${clock(s.time)}`);
     }
-    out.push('', s.text);
+    out.push('', text1(s));
     if (realTranslation(s)) out.push('', `> ${realTranslation(s)}`);
   }
   return out.join('\n') + '\n';
@@ -907,10 +957,14 @@ ipcMain.on('call:event', (e, ev) => {
 ipcMain.handle('ui:state', () => state());
 // Takes over changed settings; what can change during a call takes effect at once.
 // Translation switched on or off, or given another language, during the call: the lines from now on follow it.
+// a translator into one language, by the model chosen in the settings (llm = the model running on this computer)
+function translatorTo(llm, target) {
+  if (settings.translateProvider === 'builtin') return llm.translator(target, settings.language);
+  return createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target });
+}
 async function retarget() {
   const c = call;
-  if (!settings.translate) c.translator = null;
-  else if (settings.translateProvider === 'builtin') {
+  if (translating() && settings.translateProvider === 'builtin') {
     if (!c.llm) {
       log(t('statusLlmStarting'));
       try {
@@ -922,21 +976,24 @@ async function retarget() {
         throw new Error(e.code === 'missing' ? t('errorLlmMissing', { model: settings.translateModel }) : t('errorLlmStart', { message: e.message }));
       }
     }
-    c.translator = settings.translate ? c.llm.translator(settings.targetLanguage, settings.language) : null;
-  } else c.translator = createTranslator(settings.translateProvider, { baseUrl: settings.translateBaseUrl, apiKey: translateKey(), model: settings.translateModel, target: settings.targetLanguage });
+  }
+  c.translator = settings.translate ? translatorTo(c.llm, settings.targetLanguage) : null;
+  c.translator1 = settings.firstLanguage ? translatorTo(c.llm, settings.firstLanguage) : null;
   c.chat.translating = !!c.translator;
+  c.chat.first = !!c.translator1;
 }
 
 function applySettings(rest) {
   const chatBefore = chatMode();
   const targetBefore = settings.targetLanguage;
   const translateBefore = settings.translate;
+  const firstBefore = settings.firstLanguage;
   for (const k of Object.keys(rest)) if (k in DEFAULTS && !k.endsWith('Enc') && !k.endsWith('Choices') && k !== 'ncAccounts') settings[k] = rest[k];
   // remembered per provider, so switching away and back brings address and model back
   settings.cloudChoices = { ...settings.cloudChoices, [settings.cloudProvider]: { url: settings.cloudBaseUrl, model: settings.cloudModel } };
   settings.translateChoices = { ...settings.translateChoices, [settings.translateProvider]: { url: settings.translateBaseUrl, model: settings.translateModel } };
   settings.summaryChoices = { ...settings.summaryChoices, [settings.summaryProvider]: { url: settings.summaryBaseUrl, model: settings.summaryModel } };
-  if (call && (settings.targetLanguage !== targetBefore || settings.translate !== translateBefore)) retarget().catch((e) => log(e.message));
+  if (call && (settings.targetLanguage !== targetBefore || settings.translate !== translateBefore || settings.firstLanguage !== firstBefore)) retarget().catch((e) => log(e.message));
   if (call && chatMode() !== chatBefore) {
     // switched during the call: say so in the chat when it starts; when it stops, post what is still waiting
     if (chatMode() === 'off') {
