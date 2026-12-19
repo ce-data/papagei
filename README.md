@@ -11,6 +11,10 @@ part of the app today.
 
 Windows x64, interface in English, German, French and Italian. By [ce-data](https://ce-data.de/).
 
+![The captions as the participants see them in the Talk call: original on the left, translation on the right](docs/call-captions.png)
+
+![The main window during a call](docs/main.png)
+
 ## What it does
 
 - **Joins by link.** Paste the link of the call; Papagei joins as a guest under a name you choose (default
@@ -32,6 +36,12 @@ Windows x64, interface in English, German, French and Italian. By [ce-data](http
   Papagei runs itself or by a cloud service, with instructions you can edit.
 - **Consent notice.** When it joins, the bot's video tells the participants that the call is being transcribed,
   and how.
+
+## More pictures
+
+| The bot while paused | Speech models |
+|---|---|
+| ![Pause screen in the call](docs/call-paused.png) | ![Settings: speech recognition models](docs/settings-speech.png) |
 
 ## Install
 

@@ -19,7 +19,7 @@ const [out] = await packager({
   appVersion: version,
   appCopyright: 'Copyright (c) 2026 ce-data, Christian Erpelding',
   win32metadata: { CompanyName: 'ce-data', FileDescription: 'Papagei', ProductName: 'Papagei' },
-  ignore: [/^\/(test|scripts|installer|dist|\.git)($|\/)/, /\.log$/],
+  ignore: [/^\/(test|scripts|installer|dist|docs|\.git)($|\/)/, /\.log$/],
 });
 for (const f of ['LICENSE', 'README.md']) fs.copyFileSync(path.join(root, f), path.join(out, f));
 console.log(`built ${out}`);

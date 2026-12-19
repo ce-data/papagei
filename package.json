@@ -1,7 +1,7 @@
 {
   "name": "papagei",
   "productName": "Papagei",
-  "version": "0.5.11",
+  "version": "0.5.12",
   "description": "Live transcription and translation for Nextcloud Talk: joins a call as its own participant and shows the captions as its own video",
   "main": "src/main.js",
   "private": true,
